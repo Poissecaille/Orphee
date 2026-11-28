@@ -32,6 +32,6 @@ adb shell settings put global nt_glyph_interface_debug_enable 1
 
 ## Technique
 
-Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSessionService), DataStore. minSdk 30, targetSdk 35.
+Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSessionService), DataStore. minSdk 33 (Android 13+), targetSdk 35.
 Les icônes sont dessinées en pixel art directement dans le code (`ui/components/PixelIcons.kt`).
 Polices : Silkscreen et VT323 (SIL Open Font License, voir `licenses/`).
