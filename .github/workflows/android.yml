@@ -48,10 +48,10 @@ jobs:
       - name: Compiler
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease assembleDebug --stacktrace || {
+          ./gradlew assembleRelease assembleDebug  || {
             echo "::warning::Échec avec le SDK Glyph, nouvelle tentative sans lui"
             rm -f app/libs/*.aar
-            ./gradlew assembleRelease assembleDebug --stacktrace
+            ./gradlew assembleRelease assembleDebug 
           }
 
       - name: Renommer les APK

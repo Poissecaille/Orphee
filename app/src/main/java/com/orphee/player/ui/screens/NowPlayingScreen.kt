@@ -1,8 +1,5 @@
 package com.orphee.player.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -157,9 +154,10 @@ fun NowPlayingScreen(nav: Nav) {
                 reflection = settings.reflection,
                 modifier = Modifier.fillMaxSize(),
             )
-            AnimatedVisibility(seekToast != null, enter = fadeIn(), exit = fadeOut()) {
+            val toast = seekToast
+            if (toast != null) {
                 Text(
-                    seekToast.orEmpty(), style = PixelType.display, color = p.onAccent,
+                    toast, style = PixelType.display, color = p.onAccent,
                     modifier = Modifier.pixelBox(p.accent, p.accent).padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
