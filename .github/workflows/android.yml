@@ -1,0 +1,66 @@
+name: Build APK
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Récupérer le SDK Glyph de Nothing (optionnel)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p app/libs
+          for repo in Nothing-Developer-Programme/GlyphMatrix-Developer-Kit Nothing-Developer-Programme/Glyph-Developer-Kit; do
+            branch=$(gh api "repos/$repo" --jq .default_branch || true)
+            [ -z "$branch" ] && continue
+            gh api "repos/$repo/git/trees/$branch?recursive=1" --jq '.tree[].path | select(endswith(".aar"))' | while read -r path; do
+              name=$(echo "$repo" | cut -d/ -f2)-$(basename "$path")
+              echo "Téléchargement $repo/$path"
+              curl -fsSL "https://raw.githubusercontent.com/$repo/$branch/$path" -o "app/libs/$name"
+            done
+          done
+          # Garde un seul AAR par classe GlyphManager pour éviter les doublons de classes
+          keep=""
+          for aar in app/libs/*.aar; do
+            [ -f "$aar" ] || continue
+            if unzip -p "$aar" classes.jar > /tmp/c.jar 2>/dev/null && unzip -l /tmp/c.jar | grep -q "com/nothing/ketchum/GlyphManager.class"; then
+              if [ -z "$keep" ]; then keep="$aar"; else echo "Doublon retiré : $aar"; rm "$aar"; fi
+            fi
+          done
+          ls -la app/libs
+
+      - name: Compiler
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease assembleDebug --stacktrace || {
+            echo "::warning::Échec avec le SDK Glyph, nouvelle tentative sans lui"
+            rm -f app/libs/*.aar
+            ./gradlew assembleRelease assembleDebug --stacktrace
+          }
+
+      - name: Renommer les APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/orphee-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/orphee-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orphee-apk
+          path: out/*.apk

@@ -1,0 +1,183 @@
+package com.orphee.player.ui.screens
+
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.orphee.player.BuildConfigInfo
+import com.orphee.player.data.ArtStyle
+import com.orphee.player.data.MusicFolder
+import com.orphee.player.ui.LocalContainer
+import com.orphee.player.ui.Nav
+import com.orphee.player.ui.Routes
+import com.orphee.player.ui.components.OneLine
+import com.orphee.player.ui.components.PixelButton
+import com.orphee.player.ui.components.PixelIcon
+import com.orphee.player.ui.components.PixelIconButton
+import com.orphee.player.ui.components.PixelIcons
+import com.orphee.player.ui.components.PixelSwitch
+import com.orphee.player.ui.components.PixelTextButton
+import com.orphee.player.ui.components.SectionTitle
+import com.orphee.player.ui.components.pixelBox
+import com.orphee.player.ui.theme.LocalPalette
+import com.orphee.player.ui.theme.Palettes
+import com.orphee.player.ui.theme.PixelType
+import kotlinx.coroutines.launch
+
+/** Convertit un dossier choisi via le sélecteur système en volume MediaStore + chemin relatif. */
+private fun treeToFolder(uri: Uri): MusicFolder? {
+    val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
+    val i = docId.indexOf(':')
+    if (i < 0) return null
+    val vol = docId.substring(0, i)
+    val path = docId.substring(i + 1).trim('/')
+    val volume = if (vol.equals("primary", true)) MusicFolder.PRIMARY_VOLUME else vol.lowercase()
+    return MusicFolder(volume, if (path.isEmpty()) "" else "$path/")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(nav: Nav) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    val s by c.settings.settings.collectAsStateWithLifecycle()
+    val scanning by c.music.scanning.collectAsStateWithLifecycle()
+    val library by c.music.library.collectAsStateWithLifecycle()
+    val glyphStatus by c.glyph.status.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(::treeToFolder)?.let { f -> scope.launch { c.settings.addFolder(f) } }
+    }
+
+    Column(Modifier.fillMaxSize().background(p.background)) {
+        ScreenHeader("Réglages", nav::back)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+
+            SectionTitle("Dossiers de musique")
+            ToggleRow("Toute la mémoire", "Ignore la liste ci-dessous", s.scanAll) { v -> scope.launch { c.settings.setScanAll(v) } }
+            if (!s.scanAll) {
+                if (s.folders.isEmpty()) Text("Aucun dossier.", style = PixelType.body, color = p.textDim)
+                s.folders.forEach { f ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PixelIcon(PixelIcons.Folder, size = 18.dp, tint = p.accent)
+                        Spacer(Modifier.width(10.dp))
+                        OneLine(f.label.ifEmpty { "Racine" }, PixelType.body, p.text, Modifier.weight(1f))
+                        PixelIconButton(PixelIcons.Close, { scope.launch { c.settings.removeFolder(f) } }, size = 12.dp, tint = p.textDim)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                PixelTextButton("Ajouter un dossier", { picker.launch(null) }, icon = PixelIcons.Plus)
+            }
+            Spacer(Modifier.height(10.dp))
+            Label("Durée minimale d'un titre")
+            Choices(listOf(0, 15, 30, 60), s.minDurationSec, { if (it == 0) "Aucune" else "${it}s" }) { v ->
+                scope.launch { c.settings.setMinDuration(v) }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PixelTextButton(if (scanning) "Scan…" else "Rescanner", { c.music.rescan() }, icon = PixelIcons.Refresh)
+                Spacer(Modifier.width(12.dp))
+                Text("${library.tracks.size} titres", style = PixelType.body, color = p.textDim)
+            }
+
+            SectionTitle("Lecture", Modifier.padding(top = 16.dp))
+            Label("Durées de saut (secondes)")
+            val stepSets = listOf(listOf(5, 10, 30), listOf(5, 15, 30), listOf(10, 30, 60), listOf(5, 10, 15))
+            Choices(stepSets, s.skipSteps, { it.joinToString("/") }) { v -> scope.launch { c.settings.setSkipSteps(v) } }
+            Text("Double-tap sur le visualiseur : ±${s.skipSteps.getOrElse(1) { 10 }}s. Glisser la pochette : titre suivant / précédent.",
+                style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(10.dp))
+            PixelTextButton("Égaliseur", { nav.open(Routes.EQUALIZER) }, icon = PixelIcons.Equalizer)
+
+            SectionTitle("Thème", Modifier.padding(top = 16.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Palettes.all.forEach { pal ->
+                    PixelButton({ scope.launch { c.settings.setPalette(pal.id) } }, selected = pal.id == s.paletteId) { fg ->
+                        Row {
+                            pal.bars.take(4).forEach { col -> Box(Modifier.size(10.dp).background(col)) }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(pal.name, style = PixelType.label, color = fg)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Label("Pochettes")
+            Choices(ArtStyle.entries.toList(), s.artStyle, { if (it == ArtStyle.PIXEL) "Pixelisées" else "Couleurs du thème" }) { v ->
+                scope.launch { c.settings.setArtStyle(v) }
+            }
+
+            SectionTitle("Visualiseur", Modifier.padding(top = 16.dp))
+            Label("Nombre de barres")
+            Choices(listOf(16, 24, 32, 48), s.barCount, { it.toString() }) { v -> scope.launch { c.settings.setBarCount(v) } }
+            ToggleRow("Effet CRT", "Lignes de balayage rétro", s.crtEffect) { v -> scope.launch { c.settings.setCrt(v) } }
+            ToggleRow("Reflet", "Miroir sous les barres", s.reflection) { v -> scope.launch { c.settings.setReflection(v) } }
+            Label("Synchro image / son")
+            Choices(listOf(0, 100, 150, 250, 400), s.visualizerLatencyMs, { "${it}ms" }) { v -> scope.launch { c.settings.setLatency(v) } }
+
+            SectionTitle("Glyph Interface (Nothing)", Modifier.padding(top = 16.dp))
+            ToggleRow("Glyph réactif", "Les LED suivent la musique", s.glyphEnabled) { v -> scope.launch { c.settings.setGlyph(v) } }
+            Text("État : $glyphStatus", style = PixelType.body, color = p.textDim)
+            Text(
+                "Avant la publication officielle de l'app, Nothing exige le mode debug Glyph :\n" +
+                    "adb shell settings put global nt_glyph_interface_debug_enable 1\n(valable 48 h)",
+                style = PixelType.bodySmall, color = p.textDim,
+                modifier = Modifier.padding(top = 6.dp).fillMaxWidth().pixelBox(p.surfaceHigh).padding(10.dp),
+            )
+
+            SectionTitle("À propos", Modifier.padding(top = 16.dp))
+            Text("Orphée ${BuildConfigInfo.versionName(c)}\nPolices : Silkscreen & VT323 (SIL OFL).",
+                style = PixelType.bodySmall, color = p.textDim)
+            Spacer(Modifier.height(40.dp))
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, style = PixelType.body, color = LocalPalette.current.text, modifier = Modifier.padding(bottom = 6.dp))
+}
+
+@Composable
+fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = PixelType.body, color = p.text)
+            if (subtitle != null) Text(subtitle, style = PixelType.bodySmall, color = p.textDim)
+        }
+        PixelSwitch(checked, onChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o -> PixelTextButton(label(o), { onSelect(o) }, selected = o == selected) }
+    }
+}

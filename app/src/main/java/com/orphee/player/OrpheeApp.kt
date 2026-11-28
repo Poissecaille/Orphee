@@ -1,0 +1,40 @@
+package com.orphee.player
+
+import android.app.Application
+import com.orphee.player.audio.AudioAnalyzer
+import com.orphee.player.audio.EqualizerController
+import com.orphee.player.data.ArtLoader
+import com.orphee.player.data.MusicRepository
+import com.orphee.player.data.PlaylistRepository
+import com.orphee.player.data.SettingsRepository
+import com.orphee.player.glyph.GlyphController
+import com.orphee.player.playback.PlayerConnection
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+class OrpheeApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}
+
+/** Conteneur de dépendances minimaliste (singletons de l'application). */
+class AppContainer(app: Application) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val settings = SettingsRepository(app, scope)
+    val music = MusicRepository(app, settings, scope)
+    val playlists = PlaylistRepository(app, scope)
+    val analyzer = AudioAnalyzer()
+    val equalizer = EqualizerController(settings, scope)
+    val glyph = GlyphController(app, analyzer, settings, scope)
+    val player = PlayerConnection(app, scope)
+    val artLoader = ArtLoader(app)
+    val versionName: String = runCatching {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName
+    }.getOrNull().orEmpty()
+}

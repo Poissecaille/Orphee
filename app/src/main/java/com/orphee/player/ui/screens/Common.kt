@@ -1,0 +1,251 @@
+package com.orphee.player.ui.screens
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.orphee.player.data.PlaylistRepository
+import com.orphee.player.data.Track
+import com.orphee.player.data.formatDuration
+import com.orphee.player.ui.LocalContainer
+import com.orphee.player.ui.Nav
+import com.orphee.player.ui.components.AlbumArt
+import com.orphee.player.ui.components.OneLine
+import com.orphee.player.ui.components.PixelGlyph
+import com.orphee.player.ui.components.PixelIcon
+import com.orphee.player.ui.components.PixelIconButton
+import com.orphee.player.ui.components.PixelIcons
+import com.orphee.player.ui.components.PixelTextButton
+import com.orphee.player.ui.components.pixelBox
+import com.orphee.player.ui.theme.LocalPalette
+import com.orphee.player.ui.theme.PixelType
+
+@Composable
+fun ScreenHeader(
+    title: String,
+    onBack: (() -> Unit)?,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) PixelIconButton(PixelIcons.Back, onBack, size = 20.dp)
+        else Spacer(Modifier.width(12.dp))
+        OneLine(title.uppercase(), PixelType.title, p.text, Modifier.weight(1f))
+        actions()
+    }
+}
+
+/** Ligne d'en-tête avec un bouton « tout lire » et « aléatoire ». */
+@Composable
+fun PlayAllRow(tracks: List<Track>, subtitle: String? = null) {
+    val player = LocalContainer.current.player
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PixelTextButton("Lire", { player.play(tracks) }, icon = PixelIcons.Play)
+        PixelTextButton("Aléatoire", { player.play(tracks, shuffle = true) }, icon = PixelIcons.Shuffle)
+        Spacer(Modifier.weight(1f))
+        if (subtitle != null) Text(subtitle, style = PixelType.bodySmall, color = p.textDim)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TrackRow(
+    track: Track,
+    onClick: () -> Unit,
+    nav: Nav?,
+    showArt: Boolean = true,
+    leading: String? = null,
+    playlistId: String? = null,
+) {
+    val container = LocalContainer.current
+    val p = LocalPalette.current
+    val state by container.player.state.collectAsStateWithLifecycle()
+    val current = state.currentId == track.id
+    var menu by remember { mutableStateOf(false) }
+    var addDialog by remember { mutableStateOf(false) }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .background(if (current) p.surfaceHigh.copy(alpha = 0.5f) else p.background)
+            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+            .padding(start = 16.dp, end = 0.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            Text(leading, style = PixelType.label, color = p.textDim, modifier = Modifier.width(32.dp))
+        } else if (showArt) {
+            AlbumArt(track, Modifier.size(44.dp), pixels = 16, border = false)
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            OneLine(track.title, PixelType.body, if (current) p.accent else p.text)
+            OneLine("${track.artist} · ${formatDuration(track.durationMs)}", PixelType.bodySmall, p.textDim)
+        }
+        if (current && state.isPlaying) PixelIcon(PixelIcons.Equalizer, size = 14.dp, tint = p.accent)
+        Box {
+            PixelIconButton(PixelIcons.More, { menu = true }, size = 16.dp, tint = p.textDim)
+            TrackMenu(
+                expanded = menu,
+                onDismiss = { menu = false },
+                track = track,
+                nav = nav,
+                playlistId = playlistId,
+                onAddToPlaylist = { addDialog = true },
+            )
+        }
+    }
+    if (addDialog) AddToPlaylistDialog(listOf(track)) { addDialog = false }
+}
+
+@Composable
+fun TrackMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    track: Track,
+    nav: Nav?,
+    playlistId: String?,
+    onAddToPlaylist: () -> Unit,
+) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    DropdownMenu(expanded, onDismiss, Modifier.background(p.surface).pixelBox(p.textDim)) {
+        MenuItem("Lire ensuite", PixelIcons.Next, onDismiss) { c.player.playNext(listOf(track)) }
+        MenuItem("Ajouter à la file", PixelIcons.Queue, onDismiss) { c.player.enqueue(listOf(track)) }
+        MenuItem("Ajouter à une playlist", PixelIcons.Playlist, onDismiss, onAddToPlaylist)
+        val fav = c.playlists.isFavorite(track.id)
+        MenuItem(if (fav) "Retirer des favoris" else "Ajouter aux favoris", if (fav) PixelIcons.HeartOutline else PixelIcons.Heart, onDismiss) {
+            c.playlists.toggleFavorite(track.id)
+        }
+        if (nav != null) {
+            MenuItem("Voir l'album", PixelIcons.Disc, onDismiss) { nav.collection(CollectionKind.ALBUM, track.albumId.toString()) }
+            MenuItem("Voir l'artiste", PixelIcons.Person, onDismiss) { nav.collection(CollectionKind.ARTIST, track.artist) }
+        }
+        if (playlistId != null) {
+            MenuItem("Retirer de la playlist", PixelIcons.Close, onDismiss) { c.playlists.remove(playlistId, track.id) }
+        }
+    }
+}
+
+@Composable
+fun MenuItem(label: String, glyph: PixelGlyph, onDismiss: () -> Unit, action: () -> Unit) {
+    val p = LocalPalette.current
+    DropdownMenuItem(
+        text = { Text(label, style = PixelType.body, color = p.text) },
+        leadingIcon = { PixelIcon(glyph, size = 14.dp, tint = p.accent) },
+        onClick = { onDismiss(); action() },
+    )
+}
+
+@Composable
+fun AddToPlaylistDialog(tracks: List<Track>, onDismiss: () -> Unit) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    val playlists by c.playlists.playlists.collectAsStateWithLifecycle()
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = { Text("AJOUTER À…", style = PixelType.title, color = p.text) },
+        text = {
+            Column {
+                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    items(playlists, key = { it.id }) { pl ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                c.playlists.add(pl.id, tracks.map { it.id }); onDismiss()
+                            }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PixelIcon(if (pl.id == PlaylistRepository.FAVORITES_ID) PixelIcons.Heart else PixelIcons.Playlist, size = 16.dp, tint = p.accent)
+                            Spacer(Modifier.width(10.dp))
+                            Text(pl.name, style = PixelType.body, color = p.text)
+                        }
+                    }
+                }
+                PixelTextField(newName, { newName = it }, "Nouvelle playlist")
+            }
+        },
+        confirmButton = {
+            PixelTextButton("Créer", {
+                if (newName.isNotBlank()) {
+                    val id = c.playlists.create(newName.trim())
+                    c.playlists.add(id, tracks.map { it.id })
+                    onDismiss()
+                }
+            })
+        },
+        dismissButton = { PixelTextButton("Annuler", onDismiss) },
+    )
+}
+
+@Composable
+fun PixelTextField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    TextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = PixelType.body.copy(color = p.text),
+        placeholder = { Text(placeholder, style = PixelType.body, color = p.textDim) },
+        modifier = modifier.fillMaxWidth().pixelBox(p.textDim, p.surface).padding(2.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = p.surface,
+            unfocusedContainerColor = p.surface,
+            focusedIndicatorColor = p.surface,
+            unfocusedIndicatorColor = p.surface,
+            cursorColor = p.accent,
+        ),
+    )
+}
+
+@Composable
+fun EmptyState(text: String, glyph: PixelGlyph = PixelIcons.Note) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxWidth().padding(48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PixelIcon(glyph, size = 48.dp, tint = p.textDim)
+        Spacer(Modifier.size(16.dp))
+        Text(text, style = PixelType.body, color = p.textDim)
+    }
+}

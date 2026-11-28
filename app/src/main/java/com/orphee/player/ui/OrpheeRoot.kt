@@ -1,0 +1,101 @@
+package com.orphee.player.ui
+
+import android.net.Uri
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.orphee.player.ui.screens.CollectionKind
+import com.orphee.player.ui.screens.CollectionScreen
+import com.orphee.player.ui.screens.EqualizerScreen
+import com.orphee.player.ui.screens.LibraryScreen
+import com.orphee.player.ui.screens.MiniPlayer
+import com.orphee.player.ui.screens.NowPlayingScreen
+import com.orphee.player.ui.screens.PermissionScreen
+import com.orphee.player.ui.screens.QueueScreen
+import com.orphee.player.ui.screens.SearchScreen
+import com.orphee.player.ui.screens.SettingsScreen
+import com.orphee.player.ui.theme.LocalPalette
+
+object Routes {
+    const val LIBRARY = "library"
+    const val COLLECTION = "collection/{kind}/{key}"
+    const val PLAYER = "player"
+    const val QUEUE = "queue"
+    const val SETTINGS = "settings"
+    const val EQUALIZER = "equalizer"
+    const val SEARCH = "search"
+    fun collection(kind: CollectionKind, key: String) = "collection/${kind.name}/${Uri.encode(key)}"
+}
+
+/** Navigation partagée par tous les écrans. */
+class Nav(private val controller: NavHostController) {
+    fun back() { controller.popBackStack() }
+    fun open(route: String) { controller.navigate(route) { launchSingleTop = true } }
+    fun collection(kind: CollectionKind, key: String) = open(Routes.collection(kind, key))
+}
+
+@Composable
+fun OrpheeRoot(permissionGranted: Boolean, onRequestPermission: () -> Unit) {
+    val palette = LocalPalette.current
+    if (!permissionGranted) {
+        PermissionScreen(onRequestPermission)
+        return
+    }
+    val controller = rememberNavController()
+    val nav = Nav(controller)
+    val entry by controller.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+
+    Box(Modifier.fillMaxSize().background(palette.background)) {
+        Column(Modifier.fillMaxSize()) {
+            NavHost(
+                navController = controller,
+                startDestination = Routes.LIBRARY,
+                modifier = Modifier.weight(1f),
+                enterTransition = { fadeIn() },
+                exitTransition = { fadeOut() },
+            ) {
+                composable(Routes.LIBRARY) { LibraryScreen(nav) }
+                composable(Routes.COLLECTION) { e ->
+                    val kind = CollectionKind.valueOf(e.arguments?.getString("kind") ?: CollectionKind.ALBUM.name)
+                    val key = Uri.decode(e.arguments?.getString("key").orEmpty())
+                    CollectionScreen(nav, kind, key)
+                }
+                composable(
+                    Routes.PLAYER,
+                    enterTransition = { slideInVertically { it } },
+                    exitTransition = { slideOutVertically { it } },
+                ) { NowPlayingScreen(nav) }
+                composable(Routes.QUEUE) { QueueScreen(nav) }
+                composable(Routes.SETTINGS) { SettingsScreen(nav) }
+                composable(Routes.EQUALIZER) { EqualizerScreen(nav) }
+                composable(Routes.SEARCH) { SearchScreen(nav) }
+            }
+            if (route != Routes.PLAYER) {
+                val container = LocalContainer.current
+                val state by container.player.state.collectAsStateWithLifecycle()
+                if (state.currentId != null) {
+                    MiniPlayer(onOpen = { nav.open(Routes.PLAYER) }, modifier = Modifier.navigationBarsPadding())
+                } else {
+                    Box(Modifier.navigationBarsPadding().align(Alignment.CenterHorizontally))
+                }
+            }
+        }
+    }
+}

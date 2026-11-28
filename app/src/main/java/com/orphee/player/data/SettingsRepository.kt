@@ -1,0 +1,149 @@
+package com.orphee.player.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+private val Context.dataStore by preferencesDataStore(name = "orphee_settings")
+
+/** Un dossier surveillé : volume MediaStore + chemin relatif (ex. "external_primary" / "Music/"). */
+data class MusicFolder(val volume: String, val relativePath: String) {
+    fun encode() = "$volume|$relativePath"
+    val label: String
+        get() = (if (volume == PRIMARY_VOLUME) "Interne" else "SD") + " / " + relativePath.trimEnd('/')
+
+    companion object {
+        const val PRIMARY_VOLUME = "external_primary"
+        val DEFAULT = MusicFolder(PRIMARY_VOLUME, "Music/")
+        fun decode(s: String): MusicFolder? {
+            val i = s.indexOf('|')
+            if (i <= 0) return null
+            return MusicFolder(s.substring(0, i), s.substring(i + 1))
+        }
+    }
+}
+
+enum class ArtStyle { PIXEL, PALETTE }
+
+data class AppSettings(
+    val folders: List<MusicFolder> = listOf(MusicFolder.DEFAULT),
+    val scanAll: Boolean = false,
+    val minDurationSec: Int = 30,
+    val skipSteps: List<Int> = listOf(5, 10, 30),
+    val paletteId: String = "nothing",
+    val barCount: Int = 24,
+    val crtEffect: Boolean = true,
+    val reflection: Boolean = true,
+    val artStyle: ArtStyle = ArtStyle.PIXEL,
+    val visualizerLatencyMs: Int = 150,
+    val glyphEnabled: Boolean = false,
+    val eqEnabled: Boolean = false,
+    val eqPreset: String = "Plat",
+    val eqCustomLevels: List<Int> = emptyList(),
+    val bassBoost: Int = 0,
+)
+
+data class ResumeState(val queueIds: List<Long>, val index: Int, val positionMs: Long)
+
+class SettingsRepository(private val context: Context, scope: CoroutineScope) {
+
+    private object Keys {
+        val folders = stringSetPreferencesKey("folders")
+        val scanAll = booleanPreferencesKey("scan_all")
+        val minDuration = intPreferencesKey("min_duration")
+        val skipSteps = stringPreferencesKey("skip_steps")
+        val palette = stringPreferencesKey("palette")
+        val barCount = intPreferencesKey("bar_count")
+        val crt = booleanPreferencesKey("crt")
+        val reflection = booleanPreferencesKey("reflection")
+        val artStyle = stringPreferencesKey("art_style")
+        val latency = intPreferencesKey("viz_latency")
+        val glyph = booleanPreferencesKey("glyph")
+        val eqEnabled = booleanPreferencesKey("eq_enabled")
+        val eqPreset = stringPreferencesKey("eq_preset")
+        val eqLevels = stringPreferencesKey("eq_levels")
+        val bassBoost = intPreferencesKey("bass_boost")
+        val resumeQueue = stringPreferencesKey("resume_queue")
+        val resumeIndex = intPreferencesKey("resume_index")
+        val resumePos = longPreferencesKey("resume_pos")
+    }
+
+    private val store = context.dataStore
+
+    val settings: StateFlow<AppSettings> = store.data
+        .map { it.toSettings() }
+        .stateIn(scope, SharingStarted.Eagerly, AppSettings())
+
+    private fun Preferences.toSettings(): AppSettings {
+        val d = AppSettings()
+        return AppSettings(
+            folders = this[Keys.folders]?.mapNotNull { MusicFolder.decode(it) }?.sortedBy { it.label } ?: d.folders,
+            scanAll = this[Keys.scanAll] ?: d.scanAll,
+            minDurationSec = this[Keys.minDuration] ?: d.minDurationSec,
+            skipSteps = this[Keys.skipSteps]?.split(',')?.mapNotNull { it.toIntOrNull() }
+                ?.takeIf { it.size == 3 } ?: d.skipSteps,
+            paletteId = this[Keys.palette] ?: d.paletteId,
+            barCount = this[Keys.barCount] ?: d.barCount,
+            crtEffect = this[Keys.crt] ?: d.crtEffect,
+            reflection = this[Keys.reflection] ?: d.reflection,
+            artStyle = this[Keys.artStyle]?.let { runCatching { ArtStyle.valueOf(it) }.getOrNull() } ?: d.artStyle,
+            visualizerLatencyMs = this[Keys.latency] ?: d.visualizerLatencyMs,
+            glyphEnabled = this[Keys.glyph] ?: d.glyphEnabled,
+            eqEnabled = this[Keys.eqEnabled] ?: d.eqEnabled,
+            eqPreset = this[Keys.eqPreset] ?: d.eqPreset,
+            eqCustomLevels = this[Keys.eqLevels]?.split(',')?.mapNotNull { it.toIntOrNull() } ?: d.eqCustomLevels,
+            bassBoost = this[Keys.bassBoost] ?: d.bassBoost,
+        )
+    }
+
+    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        store.edit { block(it) }
+    }
+
+    suspend fun setFolders(folders: List<MusicFolder>) = edit { p -> p[Keys.folders] = folders.map { it.encode() }.toSet() }
+    suspend fun addFolder(folder: MusicFolder) = setFolders((settings.value.folders + folder).distinct())
+    suspend fun removeFolder(folder: MusicFolder) = setFolders(settings.value.folders - folder)
+    suspend fun setScanAll(v: Boolean) = edit { it[Keys.scanAll] = v }
+    suspend fun setMinDuration(v: Int) = edit { it[Keys.minDuration] = v }
+    suspend fun setSkipSteps(v: List<Int>) = edit { it[Keys.skipSteps] = v.sorted().joinToString(",") }
+    suspend fun setPalette(id: String) = edit { it[Keys.palette] = id }
+    suspend fun setBarCount(v: Int) = edit { it[Keys.barCount] = v }
+    suspend fun setCrt(v: Boolean) = edit { it[Keys.crt] = v }
+    suspend fun setReflection(v: Boolean) = edit { it[Keys.reflection] = v }
+    suspend fun setArtStyle(v: ArtStyle) = edit { it[Keys.artStyle] = v.name }
+    suspend fun setLatency(v: Int) = edit { it[Keys.latency] = v }
+    suspend fun setGlyph(v: Boolean) = edit { it[Keys.glyph] = v }
+    suspend fun setEqEnabled(v: Boolean) = edit { it[Keys.eqEnabled] = v }
+    suspend fun setEqPreset(name: String) = edit { it[Keys.eqPreset] = name }
+    suspend fun setEqCustom(levels: List<Int>) = edit {
+        it[Keys.eqPreset] = "Perso"
+        it[Keys.eqLevels] = levels.joinToString(",")
+    }
+    suspend fun setBassBoost(v: Int) = edit { it[Keys.bassBoost] = v }
+
+    suspend fun saveResume(state: ResumeState) = edit {
+        it[Keys.resumeQueue] = state.queueIds.joinToString(",")
+        it[Keys.resumeIndex] = state.index
+        it[Keys.resumePos] = state.positionMs
+    }
+
+    suspend fun loadResume(): ResumeState? {
+        val p = store.data.first()
+        val ids = p[Keys.resumeQueue]?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty()
+        if (ids.isEmpty()) return null
+        return ResumeState(ids, p[Keys.resumeIndex] ?: 0, p[Keys.resumePos] ?: 0L)
+    }
+}
