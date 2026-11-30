@@ -225,9 +225,8 @@ fun NowPlayingScreen(nav: Nav) {
                 { track?.let { c.playlists.toggleFavorite(it.id) } }, size = 20.dp, tint = if (favorite) p.accent else p.textDim)
             PixelIconButton(PixelIcons.Equalizer, { nav.open(Routes.EQUALIZER) }, size = 20.dp,
                 tint = if (settings.eqEnabled) p.accent else p.textDim)
-            PixelIconButton(PixelIcons.Glyph, {
-                scope.launch { c.settings.setGlyph(!settings.glyphEnabled) }
-            }, size = 20.dp, tint = if (settings.glyphEnabled) p.accent else p.textDim)
+            PixelIconButton(PixelIcons.Glyph, { nav.open(Routes.GLYPH) }, size = 20.dp,
+                tint = if (settings.glyphEnabled) p.accent else p.textDim)
             PixelIconButton(PixelIcons.Playlist, { if (track != null) addDialog = true }, size = 20.dp, tint = p.textDim)
         }
         if (addDialog && track != null) AddToPlaylistDialog(listOf(track)) { addDialog = false }

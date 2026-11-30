@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
  *
  * Le SDK Glyph (« Ketchum ») n'est pas publié sur Maven : il est téléchargé par la CI dans app/libs
  * et appelé par réflexion, ce qui permet à l'app de fonctionner normalement sans lui.
- * - Glyph Matrix (Phone 3 & co) : mini-égaliseur 25×25.
+ * - Glyph Matrix (Phone 3, Phone (4a) Pro…) : motifs au choix (voir GlyphPatterns.kt).
  * - Glyph classique (LED/segments) : nombre de canaux allumés proportionnel à l'intensité.
  */
 class GlyphController(
@@ -64,7 +64,7 @@ class GlyphController(
             _status.value = "Test : ${b.name}"
             runCatching { b.test() }.onFailure { _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}" }
             delay(2000)
-            if (existing == null) runCatching { b.close() } else runCatching { b.render(0f, FloatArray(12)) }
+            if (existing == null) runCatching { b.close() }
             if (_status.value.startsWith("Test")) _status.value = if (existing == null) "Test terminé : ${b.name}" else "Actif : ${b.name}"
         }
     }
@@ -84,20 +84,29 @@ class GlyphController(
             }
             backend = b
             _status.value = "Actif : ${b.name}"
-            val bars = FloatArray(MATRIX_BARS)
-            var smoothEnergy = 0f
+            val signal = GlyphSignal()
+            var patternId = ""
+            var pattern: GlyphPattern? = null
+            val n = b.matrixSize
+            val frame = FloatArray(max(1, n * n))
+            var last = System.nanoTime()
             while (isActive) {
-                val frame = analyzer.latest()
-                if (frame != null) {
-                    smoothEnergy = max(frame.bass * 0.7f + frame.energy * 0.6f, smoothEnergy * 0.8f)
-                    AudioAnalyzer.resample(frame.bands, MATRIX_BARS, bars)
-                } else {
-                    smoothEnergy *= 0.8f
-                    for (i in bars.indices) bars[i] *= 0.8f
-                }
-                runCatching { b.render(smoothEnergy.coerceIn(0f, 1f), bars) }
-                    .onFailure { _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}" }
-                delay(b.frameDelayMs)
+                val cfg = settings.settings.value
+                if (cfg.glyphPattern != patternId) { patternId = cfg.glyphPattern; pattern = GlyphPattern.create(patternId) }
+                val now = System.nanoTime()
+                val dt = ((now - last) / 1e9f).coerceIn(0.005f, 0.2f)
+                last = now
+                val inp = signal.update(analyzer.latest(), dt, cfg.glyphSensitivity / 100f, demo = false)
+                val bright = cfg.glyphBrightness / 100f
+                runCatching {
+                    if (n > 0) {
+                        pattern!!.render(inp, frame, n)
+                        b.showMatrix(frame, bright)
+                    } else {
+                        b.showLevel((inp.bass * 0.6f + inp.energy * 0.7f).coerceIn(0f, 1f))
+                    }
+                }.onFailure { _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}" }
+                delay((1000L / cfg.glyphFps.coerceIn(5, 40)).coerceAtLeast(b.minFrameDelayMs))
             }
         }
     }
@@ -114,11 +123,20 @@ class GlyphController(
 
     private interface Backend {
         val name: String
-        val frameDelayMs: Long
-        fun render(energy: Float, bars: FloatArray)
+        /** Côté de la matrice (0 = Glyph classique à canaux). */
+        val matrixSize: Int
+        val minFrameDelayMs: Long
+        fun showMatrix(values: FloatArray, brightness: Float) {}
+        fun showLevel(level: Float) {}
         fun test()
         fun close()
     }
+
+    private val _matrixSize = MutableStateFlow(runCatching {
+        Class.forName(KETCHUM + "Common").getMethod("getDeviceMatrixLength").invoke(null) as Int
+    }.getOrDefault(0))
+    /** Taille de la matrice détectée (0 si aucune), pour l'aperçu dans l'app. */
+    val matrixSize: StateFlow<Int> = _matrixSize.asStateFlow()
 
     private suspend fun connect(): Backend? {
         val detected = detectDevice()
@@ -188,23 +206,11 @@ class GlyphController(
             ?: cls.method("setMatrixFrame", IntArray::class.java) ?: return null
         return object : Backend {
             override val name = "Glyph Matrix ${size}×$size ($code)"
-            override val frameDelayMs = 50L
+            override val matrixSize = size
+            override val minFrameDelayMs = 25L
             private val pixels = IntArray(size * size)
-            private val barCount = (size + 1) / 2
-            private val local = FloatArray(barCount)
-            override fun render(energy: Float, bars: FloatArray) {
-                pixels.fill(0)
-                // barres d'1 px séparées d'1 px, de bas en haut
-                AudioAnalyzer.resample(bars, barCount, local)
-                for (b in 0 until barCount) {
-                    val x = b * 2
-                    if (x >= size) continue
-                    val h = (local[b] * size).roundToInt().coerceIn(0, size)
-                    for (y in 0 until h) {
-                        val row = size - 1 - y
-                        pixels[row * size + x] = (MAX_BRIGHTNESS * (0.35f + 0.65f * y / size)).toInt()
-                    }
-                }
+            override fun showMatrix(values: FloatArray, brightness: Float) {
+                for (i in pixels.indices) pixels[i] = (values[i].coerceIn(0f, 1f) * brightness * MAX_BRIGHTNESS).toInt()
                 setFrame.invoke(manager, pixels)
             }
             override fun test() {
@@ -236,10 +242,11 @@ class GlyphController(
         val channels = CHANNELS[code] ?: 6
         return object : Backend {
             override val name = "Glyph $code ($channels canaux)"
-            override val frameDelayMs = 70L
+            override val matrixSize = 0
+            override val minFrameDelayMs = 70L
             private var lastLit = -1
-            override fun render(energy: Float, bars: FloatArray) {
-                val lit = (energy * channels).roundToInt().coerceIn(0, channels)
+            override fun showLevel(level: Float) {
+                val lit = (level * channels).roundToInt().coerceIn(0, channels)
                 if (lit == lastLit) return
                 lastLit = lit
                 if (lit == 0) { turnOff?.invoke(manager); return }
@@ -251,7 +258,7 @@ class GlyphController(
             }
             override fun test() {
                 lastLit = -1
-                render(1f, FloatArray(0))
+                showLevel(1f)
             }
             override fun close() {
                 runCatching { turnOff?.invoke(manager) }
@@ -264,8 +271,6 @@ class GlyphController(
     private companion object {
         const val TAG = "OrpheeGlyph"
         const val KETCHUM = "com.nothing.ketchum."
-        const val MATRIX = 25
-        const val MATRIX_BARS = 12
         const val MAX_BRIGHTNESS = 4095
         /** Nombre de canaux adressables connus par appareil (codes du SDK). */
         val CHANNELS = mapOf("20111" to 15, "22111" to 33, "23111" to 26, "23113" to 26, "24111" to 36, "25111" to 6, "25131" to 4)
