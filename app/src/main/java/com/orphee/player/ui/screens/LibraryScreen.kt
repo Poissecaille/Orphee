@@ -95,9 +95,9 @@ fun LibraryScreen(nav: Nav) {
         }
 
         when {
-            !loaded -> EmptyState("Recherche des musiques…", PixelIcons.Refresh)
+            !loaded -> EmptyState("Recherche des musiques…", PixelIcons.Refresh, mascot = true)
             library.tracks.isEmpty() && Tab.entries[tab] != Tab.PLAYLISTS ->
-                EmptyState("Aucune musique trouvée.\nAjoute un dossier dans les réglages.", PixelIcons.Folder)
+                EmptyState("Aucune musique trouvée.\nAjoute un dossier dans les réglages\nou télécharge des titres.", PixelIcons.Folder, mascot = true)
             else -> when (Tab.entries[tab]) {
                 Tab.TRACKS -> TracksTab(library, nav)
                 Tab.ALBUMS -> AlbumsTab(library, nav)

@@ -115,7 +115,7 @@ fun CollectionScreen(nav: Nav, kind: CollectionKind, key: String) {
                 }
             }
             if (tracks.isEmpty()) {
-                item { EmptyState(if (kind == CollectionKind.PLAYLIST) "Playlist vide.\nAjoute des titres depuis leur menu." else "Rien ici.") }
+                item { EmptyState(if (kind == CollectionKind.PLAYLIST) "Playlist vide.\nAjoute des titres depuis leur menu." else "Rien ici.", art = com.orphee.player.R.drawable.pl_empty_folder) }
             } else {
                 item { PlayAllRow(tracks, "${tracks.size} titres · ${formatDuration(tracks.totalDurationMs())}") }
                 itemsIndexed(tracks, key = { i, t -> "$i-${t.id}" }) { i, t ->

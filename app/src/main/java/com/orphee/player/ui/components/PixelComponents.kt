@@ -328,7 +328,7 @@ fun AlbumArt(
                 filterQuality = FilterQuality.None,
             )
         } else {
-            PlaceholderArt(track?.albumId ?: 0L, Modifier.matchParentSize())
+            PixelImage(PixelLabArt.coverFor(track?.albumId ?: 0L), Modifier.matchParentSize(), ContentScale.Crop)
         }
     }
 }

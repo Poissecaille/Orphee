@@ -94,7 +94,7 @@ fun SearchScreen(nav: Nav) {
                 }
             }
             if (q.length >= 2 && tracks.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
-                item { EmptyState("Aucun résultat.", PixelIcons.Search) }
+                item { EmptyState("Aucun résultat.", PixelIcons.Search, art = com.orphee.player.R.drawable.pl_empty_search) }
             }
         }
     }

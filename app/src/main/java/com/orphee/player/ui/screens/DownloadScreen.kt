@@ -148,17 +148,20 @@ fun DownloadScreen(nav: Nav) {
                     PixelIconButton(PixelIcons.Search, ::runSearch, size = 20.dp, enabled = !searching)
                 }
                 when {
-                    searching -> EmptyState("Recherche…", PixelIcons.Refresh)
+                    searching -> EmptyState("Recherche…", PixelIcons.Refresh, mascot = true)
                     error != null -> Column(Modifier.padding(16.dp)) {
                         Text("Erreur : $error", style = PixelType.body, color = p.accent)
                         Spacer(Modifier.height(8.dp))
                         PixelTextButton("Mettre à jour yt-dlp", { dl.updateEngine() }, icon = PixelIcons.Refresh)
                     }
-                    outcome == null -> Text(
+                    outcome == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        com.orphee.player.ui.components.Mascot(96.dp, Modifier.padding(top = 24.dp))
+                        Text(
                         "Tape une recherche, colle un lien (vidéo ou playlist), ou partage une vidéo depuis l'app YouTube vers Orphée.\n\n" +
                             "Ne télécharge que des contenus que tu as le droit de copier.",
                         style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(16.dp),
                     )
+                    }
                     else -> {
                         val o = outcome!!
                         LazyColumn(Modifier.fillMaxSize()) {
@@ -226,7 +229,7 @@ private fun EngineLine(engine: EngineState) {
 private fun QueueTab(jobs: List<DownloadJob>) {
     val dl = LocalContainer.current.downloader
     val p = LocalPalette.current
-    if (jobs.isEmpty()) { EmptyState("Aucun téléchargement.", PixelIcons.Download); return }
+    if (jobs.isEmpty()) { EmptyState("Aucun téléchargement.", PixelIcons.Download, art = com.orphee.player.R.drawable.pl_empty_download); return }
     LazyColumn(Modifier.fillMaxSize()) {
         if (jobs.any { it.finished }) item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

@@ -238,13 +238,17 @@ fun PixelTextField(value: String, onChange: (String) -> Unit, placeholder: Strin
 }
 
 @Composable
-fun EmptyState(text: String, glyph: PixelGlyph = PixelIcons.Note) {
+fun EmptyState(text: String, glyph: PixelGlyph = PixelIcons.Note, @androidx.annotation.DrawableRes art: Int? = null, mascot: Boolean = false) {
     val p = LocalPalette.current
     Column(
         Modifier.fillMaxWidth().padding(48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PixelIcon(glyph, size = 48.dp, tint = p.textDim)
+        when {
+            mascot -> com.orphee.player.ui.components.Mascot(112.dp)
+            art != null -> com.orphee.player.ui.components.PixelImage(art, Modifier.size(64.dp))
+            else -> PixelIcon(glyph, size = 48.dp, tint = p.textDim)
+        }
         Spacer(Modifier.size(16.dp))
         Text(text, style = PixelType.body, color = p.textDim)
     }

@@ -44,7 +44,7 @@ fun QueueScreen(nav: Nav) {
             Text("${state.queueIds.size}", style = PixelType.label, color = p.textDim, modifier = Modifier.padding(end = 16.dp))
         }
         if (state.queueIds.isEmpty()) {
-            EmptyState("La file est vide.", PixelIcons.Queue)
+            EmptyState("La file est vide.", PixelIcons.Queue, mascot = true)
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize(), state = listState) {

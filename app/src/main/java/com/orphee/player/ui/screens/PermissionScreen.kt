@@ -28,7 +28,7 @@ fun PermissionScreen(onRequest: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PixelIcon(PixelIcons.Note, size = 72.dp, tint = p.accent)
+        com.orphee.player.ui.components.Mascot(144.dp)
         Spacer(Modifier.height(24.dp))
         Text("ORPHÉE", style = PixelType.display, color = p.text)
         Spacer(Modifier.height(16.dp))

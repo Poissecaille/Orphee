@@ -146,6 +146,12 @@ fun NowPlayingScreen(nav: Nav) {
                 },
             contentAlignment = Alignment.Center,
         ) {
+            if (settings.stageBackground) {
+                com.orphee.player.ui.components.PixelImage(
+                    com.orphee.player.R.drawable.pl_stage_bg, Modifier.fillMaxSize(),
+                    androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.55f,
+                )
+            }
             PixelBarsVisualizer(
                 analyzer = c.analyzer,
                 palette = p,
