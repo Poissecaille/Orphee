@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,7 +23,13 @@ import kotlinx.coroutines.delay
 object PixelLabArt {
     val covers = intArrayOf(R.drawable.pl_cover_1, R.drawable.pl_cover_2, R.drawable.pl_cover_3,
         R.drawable.pl_cover_4, R.drawable.pl_cover_5, R.drawable.pl_cover_6)
-    val mascot = intArrayOf(R.drawable.pl_mascot_1, R.drawable.pl_mascot_2, R.drawable.pl_mascot_3, R.drawable.pl_mascot_4)
+    /** Mascottes « univers cassette » : id → images de l'animation. */
+    val mascots: Map<String, IntArray> = linkedMapOf(
+        "walkman" to intArrayOf(R.drawable.pl_mascot_walkman_1, R.drawable.pl_mascot_walkman_2, R.drawable.pl_mascot_walkman_3, R.drawable.pl_mascot_walkman_4),
+        "k7" to intArrayOf(R.drawable.pl_mascot_k7_1, R.drawable.pl_mascot_k7_2, R.drawable.pl_mascot_k7_3, R.drawable.pl_mascot_k7_4),
+        "boombox" to intArrayOf(R.drawable.pl_mascot_boombox_1, R.drawable.pl_mascot_boombox_2, R.drawable.pl_mascot_boombox_3, R.drawable.pl_mascot_boombox_4),
+    )
+    val mascotLabels = mapOf("walkman" to "Walkman", "k7" to "K7", "boombox" to "Boombox")
     fun coverFor(seed: Long) = covers[Math.floorMod(seed, covers.size.toLong()).toInt()]
 }
 
@@ -39,12 +46,15 @@ fun PixelImage(@DrawableRes res: Int, modifier: Modifier = Modifier, contentScal
     )
 }
 
-/** Mascotte Orphée jouant de la lyre (animation idle en 4 images). */
+/** Mascotte animée (4 images) ; [id] null = celle choisie dans les réglages. */
 @Composable
-fun Mascot(size: Dp = 96.dp, modifier: Modifier = Modifier) {
+fun Mascot(size: Dp = 96.dp, modifier: Modifier = Modifier, id: String? = null) {
+    val chosen = id ?: com.orphee.player.ui.LocalContainer.current.settings.settings
+        .collectAsState().value.mascot
+    val frames = PixelLabArt.mascots[chosen] ?: PixelLabArt.mascots.values.first()
     val frame = remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
-        while (true) { delay(220); frame.intValue = (frame.intValue + 1) % PixelLabArt.mascot.size }
+        while (true) { delay(200); frame.intValue = (frame.intValue + 1) % 4 }
     }
-    PixelImage(PixelLabArt.mascot[frame.intValue], modifier.size(size))
+    PixelImage(frames[frame.intValue % frames.size], modifier.size(size))
 }

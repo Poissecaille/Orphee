@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,6 +123,24 @@ fun SettingsScreen(nav: Nav) {
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(pal.name, style = PixelType.label, color = fg)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Label("Mascotte")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.orphee.player.ui.components.PixelLabArt.mascots.keys.forEach { id ->
+                    val selected = id == s.mascot
+                    Column(
+                        Modifier.weight(1f)
+                            .pixelBox(if (selected) p.accent else p.surfaceHigh, p.surface)
+                            .clickable { scope.launch { c.settings.setMascot(id) } }
+                            .padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        com.orphee.player.ui.components.Mascot(64.dp, id = id)
+                        Text(com.orphee.player.ui.components.PixelLabArt.mascotLabels[id] ?: id,
+                            style = PixelType.label, color = if (selected) p.accent else p.text)
                     }
                 }
             }

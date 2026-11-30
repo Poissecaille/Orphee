@@ -56,6 +56,7 @@ data class AppSettings(
     val crtEffect: Boolean = true,
     val reflection: Boolean = true,
     val stageBackground: Boolean = false,
+    val mascot: String = "walkman",
     val artStyle: ArtStyle = ArtStyle.PIXEL,
     val visualizerLatencyMs: Int = 150,
     val glyphEnabled: Boolean = false,
@@ -97,6 +98,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val crt = booleanPreferencesKey("crt")
         val reflection = booleanPreferencesKey("reflection")
         val stageBg = booleanPreferencesKey("stage_bg")
+        val mascot = stringPreferencesKey("mascot")
         val artStyle = stringPreferencesKey("art_style")
         val latency = intPreferencesKey("viz_latency")
         val glyph = booleanPreferencesKey("glyph")
@@ -140,6 +142,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             crtEffect = this[Keys.crt] ?: d.crtEffect,
             reflection = this[Keys.reflection] ?: d.reflection,
             stageBackground = this[Keys.stageBg] ?: d.stageBackground,
+            mascot = this[Keys.mascot] ?: d.mascot,
             artStyle = this[Keys.artStyle]?.let { runCatching { ArtStyle.valueOf(it) }.getOrNull() } ?: d.artStyle,
             visualizerLatencyMs = this[Keys.latency] ?: d.visualizerLatencyMs,
             glyphEnabled = this[Keys.glyph] ?: d.glyphEnabled,
@@ -177,6 +180,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setCrt(v: Boolean) = edit { it[Keys.crt] = v }
     suspend fun setReflection(v: Boolean) = edit { it[Keys.reflection] = v }
     suspend fun setStageBackground(v: Boolean) = edit { it[Keys.stageBg] = v }
+    suspend fun setMascot(v: String) = edit { it[Keys.mascot] = v }
     suspend fun setArtStyle(v: ArtStyle) = edit { it[Keys.artStyle] = v.name }
     suspend fun setLatency(v: Int) = edit { it[Keys.latency] = v }
     suspend fun setGlyph(v: Boolean) = edit { it[Keys.glyph] = v }

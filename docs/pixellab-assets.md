@@ -62,3 +62,10 @@ Notes :
   une fois le code Kotlin passé sur l'un des nouveaux candidats.
 - L'icône d'app `pl_app_icon.png` (lyre) n'a pas été modifiée dans ce lot.
 - Aucun échec d'appel. 7 générations consommées (1263/2000 restantes).
+
+### Intégration (2026-11-30)
+
+- Mascotte par défaut : **Walkman** (la plus expressive) ; K7 et Boombox sont sélectionnables dans
+  Réglages → Thème → Mascotte.
+- Supprimés : `pl_mascot_1.png` … `pl_mascot_4.png` (Orphée) et `pl_app_icon.png` (lyre).
+- Icône d'app : générée à partir de `pl_cover_2.png` (cassette) dans `mipmap-*/ic_launcher_fg.png`.
