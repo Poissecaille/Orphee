@@ -11,6 +11,8 @@ class DriveAuthException(msg: String) : IOException(msg)
 
 data class DriveFolder(val id: String, val name: String)
 
+data class DriveFileItem(val id: String, val name: String, val modified: String, val size: Long)
+
 /** Client minimal de l'API Google Drive v3 (REST), authentifié par un jeton OAuth. */
 class DriveApi(private val tokenProvider: () -> String) {
 
@@ -64,6 +66,22 @@ class DriveApi(private val tokenProvider: () -> String) {
     fun listFiles(parent: String): Map<String, Long> =
         list("'${esc(parent)}' in parents and mimeType!='$FOLDER' and trashed=false", "name,size")
             .associate { it.getString("name") to it.optString("size").toLongOrNull().let { s -> s ?: 0L } }
+
+    /** Fichiers d'un dossier avec id et date (plus récents d'abord). */
+    fun listFileItems(parent: String): List<DriveFileItem> =
+        list("'${esc(parent)}' in parents and mimeType!='$FOLDER' and trashed=false", "id,name,modifiedTime,size")
+            .map { DriveFileItem(it.getString("id"), it.getString("name"), it.optString("modifiedTime"), it.optString("size").toLongOrNull() ?: 0L) }
+            .sortedByDescending { it.modified }
+
+    fun findOrCreateFolder(name: String, parent: String): String =
+        listFolders(parent).firstOrNull { it.name == name }?.id ?: createFolder(name, parent).id
+
+    fun uploadText(name: String, parent: String, text: String) {
+        val bytes = text.toByteArray()
+        upload(name, parent, "application/json", bytes.size.toLong(), bytes.inputStream())
+    }
+
+    fun downloadText(fileId: String): String = open("https://www.googleapis.com/drive/v3/files/${enc(fileId)}?alt=media").readOk()
 
     fun createFolder(name: String, parent: String): DriveFolder {
         val c = open("https://www.googleapis.com/drive/v3/files?fields=id,name", "POST")

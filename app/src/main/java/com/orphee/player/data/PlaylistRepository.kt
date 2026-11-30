@@ -49,6 +49,9 @@ class PlaylistRepository(context: Context, private val scope: CoroutineScope) {
 
     fun get(id: String) = _playlists.value.firstOrNull { it.id == id }
 
+    /** Restauration : remplace toutes les playlists. */
+    fun replaceAll(list: List<Playlist>) = update { list }
+
     /** Fusionne des playlists (dans l'ordre donné, sans doublons) en une nouvelle playlist. */
     fun merge(ids: List<String>, name: String, deleteOriginals: Boolean): String {
         val tracks = ids.flatMap { id -> get(id)?.trackIds.orEmpty() }.distinct()

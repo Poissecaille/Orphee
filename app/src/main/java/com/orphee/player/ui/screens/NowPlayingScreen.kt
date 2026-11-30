@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,8 @@ fun NowPlayingScreen(nav: Nav) {
     val playlists by c.playlists.playlists.collectAsStateWithLifecycle()
     val track = state.currentId?.let { library.byId[it] }
     val scope = rememberCoroutineScope()
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     val favorite = track != null && playlists.firstOrNull { it.id == com.orphee.player.data.PlaylistRepository.FAVORITES_ID }
         ?.trackIds?.contains(track.id) == true
 
@@ -98,6 +101,9 @@ fun NowPlayingScreen(nav: Nav) {
                 "EN LECTURE", style = PixelType.label, color = p.textDim,
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
             )
+            PixelIconButton(PixelIcons.Lyrics, { showLyrics = !showLyrics }, size = 18.dp,
+                tint = if (showLyrics) p.accent else p.text)
+            PixelIconButton(PixelIcons.Share, { if (track != null) sharing = true }, size = 18.dp)
             PixelIconButton(PixelIcons.Queue, { nav.open(Routes.QUEUE) }, size = 20.dp)
         }
 
@@ -152,7 +158,7 @@ fun NowPlayingScreen(nav: Nav) {
                     androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.22f,
                 )
             }
-            PixelBarsVisualizer(
+            if (showLyrics) LyricsView(track, position, Modifier.fillMaxSize()) else PixelBarsVisualizer(
                 analyzer = c.analyzer,
                 palette = p,
                 barCount = settings.barCount,
@@ -231,6 +237,7 @@ fun NowPlayingScreen(nav: Nav) {
             PixelIconButton(PixelIcons.Settings, { nav.openOrReturn(Routes.SETTINGS) }, size = 20.dp, tint = p.textDim)
         }
         if (addDialog && track != null) AddToPlaylistDialog(listOf(track)) { addDialog = false }
+        if (sharing && track != null) ShareCardDialog(track) { sharing = false }
     }
 }
 

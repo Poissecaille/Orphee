@@ -42,9 +42,11 @@ class AppContainer(app: Application) {
     val glyph = GlyphController(app, analyzer, settings, scope)
     val player = PlayerConnection(app, scope)
     val artLoader = ArtLoader(app)
+    val lyrics = com.orphee.player.lyrics.LyricsRepository(app)
     val downloader = Downloader(app, settings, music, playlists, scope)
     val drive = DriveSync(app, settings, music, scope)
     val discovery = Discovery(app, music, history, downloader, scope)
+    val backup = com.orphee.player.drive.BackupManager(app, settings, music, playlists, genreOverrides, history, discovery, drive)
     val versionName: String = runCatching {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
     }.getOrNull().orEmpty()

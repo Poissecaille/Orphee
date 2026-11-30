@@ -130,6 +130,11 @@ class PlaybackService : MediaSessionService() {
                 startSegment()
                 saveState()
             }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_MEDIA_METADATA_CHANGED)) updateWidget()
+            }
         })
 
         val openApp = PendingIntent.getActivity(
@@ -166,6 +171,29 @@ class PlaybackService : MediaSessionService() {
                 player.prepare()
             }
             restored = true
+        }
+    }
+
+    /** Met à jour le widget d'écran d'accueil (pochette pixelisée, titre, état). */
+    private fun updateWidget() {
+        val item = player.currentMediaItem
+        val id = item?.mediaId?.toLongOrNull()
+        val playing = player.isPlaying
+        val md = item?.mediaMetadata
+        scope.launch {
+            val c = container
+            val track = id?.let { c.music.library.value.byId[it] }
+            val art = track?.let { runCatching { c.artLoader.load(it, 32) }.getOrNull() }
+            com.orphee.player.widget.PlayerWidget.push(
+                this@PlaybackService,
+                com.orphee.player.widget.WidgetState(
+                    title = track?.title ?: md?.title?.toString() ?: "Orphée",
+                    artist = track?.artist ?: md?.artist?.toString() ?: "",
+                    isPlaying = playing,
+                    art = art,
+                    paletteId = c.settings.settings.value.paletteId,
+                ),
+            )
         }
     }
 

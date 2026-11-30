@@ -51,6 +51,12 @@ class PlayHistory(context: Context, private val scope: CoroutineScope) {
         scheduleSave()
     }
 
+    /** Restauration : remplace l'historique (toujours limité à 30 jours). */
+    fun replaceAll(list: List<PlayEvent>) {
+        _events.value = prune(list)
+        scheduleSave()
+    }
+
     private fun prune(list: List<PlayEvent>): List<PlayEvent> {
         val limit = System.currentTimeMillis() - WINDOW_MS
         return list.filter { it.startedAt >= limit }.sortedBy { it.startedAt }

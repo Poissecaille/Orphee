@@ -61,6 +61,9 @@ class GenreOverrides(context: Context, private val scope: CoroutineScope) {
 
     fun clear(trackIds: Collection<Long>) = update { it - trackIds.toSet() }
 
+    /** Restauration : remplace toutes les corrections. */
+    fun replaceAll(map: Map<Long, TrackOverride>) = update { map }
+
     private fun update(f: (Map<Long, TrackOverride>) -> Map<Long, TrackOverride>) {
         val next = f(_map.value)
         _map.value = next

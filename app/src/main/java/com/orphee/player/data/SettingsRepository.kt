@@ -57,6 +57,8 @@ data class AppSettings(
     val reflection: Boolean = true,
     val stageBackground: Boolean = false,
     val mascot: String = "walkman",
+    /** Recherche des paroles en ligne (LRCLIB). */
+    val lyricsOnline: Boolean = true,
     val artStyle: ArtStyle = ArtStyle.PIXEL,
     val visualizerLatencyMs: Int = 150,
     val glyphEnabled: Boolean = false,
@@ -108,6 +110,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val reflection = booleanPreferencesKey("reflection")
         val stageBg = booleanPreferencesKey("stage_bg")
         val mascot = stringPreferencesKey("mascot")
+        val lyricsOnline = booleanPreferencesKey("lyrics_online")
         val artStyle = stringPreferencesKey("art_style")
         val latency = intPreferencesKey("viz_latency")
         val glyph = booleanPreferencesKey("glyph")
@@ -159,6 +162,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             reflection = this[Keys.reflection] ?: d.reflection,
             stageBackground = this[Keys.stageBg] ?: d.stageBackground,
             mascot = this[Keys.mascot] ?: d.mascot,
+            lyricsOnline = this[Keys.lyricsOnline] ?: d.lyricsOnline,
             artStyle = this[Keys.artStyle]?.let { runCatching { ArtStyle.valueOf(it) }.getOrNull() } ?: d.artStyle,
             visualizerLatencyMs = this[Keys.latency] ?: d.visualizerLatencyMs,
             glyphEnabled = this[Keys.glyph] ?: d.glyphEnabled,
@@ -204,6 +208,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setReflection(v: Boolean) = edit { it[Keys.reflection] = v }
     suspend fun setStageBackground(v: Boolean) = edit { it[Keys.stageBg] = v }
     suspend fun setMascot(v: String) = edit { it[Keys.mascot] = v }
+    suspend fun setLyricsOnline(v: Boolean) = edit { it[Keys.lyricsOnline] = v }
     suspend fun setArtStyle(v: ArtStyle) = edit { it[Keys.artStyle] = v.name }
     suspend fun setLatency(v: Int) = edit { it[Keys.latency] = v }
     suspend fun setGlyph(v: Boolean) = edit { it[Keys.glyph] = v }
@@ -236,6 +241,46 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setDlChannel(v: String) = edit { it[Keys.dlChannel] = v }
     suspend fun setDlAutoUpdate(v: Boolean) = edit { it[Keys.dlAutoUpdate] = v }
     suspend fun setDlLastUpdate(v: Long) = edit { it[Keys.dlLastUpdate] = v }
+
+    /** Export de toutes les préférences (sauf la file de reprise, propre à l'appareil). */
+    suspend fun exportPrefs(): org.json.JSONArray {
+        val arr = org.json.JSONArray()
+        store.data.first().asMap().forEach { (k, v) ->
+            if (k.name.startsWith("resume_")) return@forEach
+            val (type, value) = when (v) {
+                is Boolean -> "b" to v
+                is Int -> "i" to v
+                is Long -> "l" to v
+                is Float -> "f" to v.toDouble()
+                is Double -> "d" to v
+                is String -> "s" to v
+                is Set<*> -> "S" to org.json.JSONArray(v.map { it.toString() })
+                else -> return@forEach
+            }
+            arr.put(org.json.JSONObject().put("k", k.name).put("t", type).put("v", value))
+        }
+        return arr
+    }
+
+    /** Remplace les préférences par celles d'une sauvegarde. */
+    suspend fun importPrefs(arr: org.json.JSONArray) = store.edit { prefs ->
+        prefs.asMap().keys.filterNot { it.name.startsWith("resume_") }.forEach { k ->
+            @Suppress("UNCHECKED_CAST") prefs.remove(k as Preferences.Key<Any>)
+        }
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val name = o.getString("k")
+            when (o.getString("t")) {
+                "b" -> prefs[booleanPreferencesKey(name)] = o.getBoolean("v")
+                "i" -> prefs[intPreferencesKey(name)] = o.getInt("v")
+                "l" -> prefs[longPreferencesKey(name)] = o.getLong("v")
+                "f" -> prefs[androidx.datastore.preferences.core.floatPreferencesKey(name)] = o.getDouble("v").toFloat()
+                "d" -> prefs[androidx.datastore.preferences.core.doublePreferencesKey(name)] = o.getDouble("v")
+                "s" -> prefs[stringPreferencesKey(name)] = o.getString("v")
+                "S" -> o.getJSONArray("v").let { a -> prefs[stringSetPreferencesKey(name)] = (0 until a.length()).map { a.getString(it) }.toSet() }
+            }
+        }
+    }
 
     suspend fun saveResume(state: ResumeState) = edit {
         it[Keys.resumeQueue] = state.queueIds.joinToString(",")

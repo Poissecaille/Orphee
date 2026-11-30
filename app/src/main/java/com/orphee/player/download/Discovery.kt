@@ -125,6 +125,20 @@ class Discovery(
         }
     }
 
+    /** Restauration : contenu brut du fichier de découverte. */
+    fun exportRaw(): String? = file.takeIf { it.exists() }?.readText()
+
+    fun importRaw(raw: String) {
+        job?.cancel()
+        file.writeText(raw)
+        decided.clear()
+        queue.clear()
+        sources = emptyList()
+        loaded = false
+        _state.value = DiscoverState()
+        load()
+    }
+
     // ---------- Interaction ----------
 
     /** Lance (ou relance) le remplissage en arrière-plan tant que l'app tourne. */

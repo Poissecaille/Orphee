@@ -108,6 +108,9 @@ class MusicRepository(
         }
     }
 
+    /** Titres bruts (tags des fichiers, sans corrections), pour la sauvegarde. */
+    fun rawTracks(): List<Track> = allTracks.value
+
     fun hasPermission(): Boolean = ContextCompat.checkSelfPermission(
         context, Manifest.permission.READ_MEDIA_AUDIO
     ) == PackageManager.PERMISSION_GRANTED ||

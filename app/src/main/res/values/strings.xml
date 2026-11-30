@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Orphée</string>
+    <string name="widget_description">Lecteur Orphée en pixel art</string>
 </resources>

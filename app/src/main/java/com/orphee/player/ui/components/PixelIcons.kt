@@ -84,6 +84,14 @@ object PixelIcons {
     val Star = g(
         "....X....", "....X....", "...XXX...", "XXXXXXXXX", ".XXXXXXX.", "..XXXXX..", "..XX.XX..", ".XX...XX.",
     )
+    /** Bulle de texte (paroles). */
+    val Lyrics = g(
+        "XXXXXXXXX", "X.......X", "X.XXXXX.X", "X.......X", "X.XXX...X", "X.......X", "XXXX.XXXX", "...XX....", "...X.....",
+    )
+    /** Partage : flèche qui sort d'une boîte. */
+    val Share = g(
+        "....X....", "...XXX...", "..X.X.X..", "....X....", "....X....", "X...X...X", "X.......X", "X.......X", "XXXXXXXXX",
+    )
     /** Étiquette de classement (styles). */
     val Tag = g(
         "XXXXX....", "X....X...", "X.XX..X..", "X.XX...X.", "X......X.", "X.....X..", "X....X...", "XXXXX....",

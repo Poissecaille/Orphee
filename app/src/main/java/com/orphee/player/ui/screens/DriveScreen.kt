@@ -40,6 +40,7 @@ import com.orphee.player.drive.DriveFolder
 import com.orphee.player.ui.LocalContainer
 import com.orphee.player.ui.Nav
 import com.orphee.player.ui.components.OneLine
+import com.orphee.player.ui.components.PixelButton
 import com.orphee.player.ui.components.PixelIcon
 import com.orphee.player.ui.components.PixelIcons
 import com.orphee.player.ui.components.PixelTextButton
@@ -64,6 +65,10 @@ fun DriveScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     var authError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var confirmBackup by remember { mutableStateOf(false) }
+    var choosingBackup by remember { mutableStateOf(false) }
+    var toRestore by remember { mutableStateOf<com.orphee.player.drive.DriveFileItem?>(null) }
+    var backupMsg by remember { mutableStateOf<String?>(null) }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         runCatching { Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(res.data) }
@@ -137,6 +142,18 @@ fun DriveScreen(nav: Nav) {
                 style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp),
             )
 
+            SectionTitle("Sauvegarde de l'app", Modifier.padding(top = 14.dp))
+            Text("Playlists, corrections (styles, artistes, albums), historique d'écoute, propositions et réglages. " +
+                "Dossier : Mon Drive${s.driveRootPath ?: ""}/${com.orphee.player.drive.BackupManager.FOLDER_NAME}",
+                style = PixelType.bodySmall, color = p.textDim)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PixelTextButton("Sauvegarder…", { if (s.driveAccount == null) connect() else confirmBackup = true }, icon = PixelIcons.Download)
+                PixelTextButton("Restaurer…", { if (s.driveAccount == null) connect() else choosingBackup = true }, icon = PixelIcons.Refresh)
+            }
+            backupMsg?.let { Text(it, style = PixelType.bodySmall, color = if (it.startsWith("Échec")) p.accent else p.text,
+                modifier = Modifier.padding(top = 6.dp)) }
+
             SectionTitle("Configuration Google (une seule fois)", Modifier.padding(top = 14.dp))
             Text(
                 "1. console.cloud.google.com → nouveau projet.\n" +
@@ -151,6 +168,101 @@ fun DriveScreen(nav: Nav) {
             )
             Spacer(Modifier.height(40.dp))
         }
+    }
+
+    // ---- Sauvegarde : confirmation ----
+    if (confirmBackup) AlertDialog(
+        onDismissRequest = { confirmBackup = false },
+        containerColor = p.surface,
+        title = { Text("SAUVEGARDER ?", style = PixelType.title, color = p.text) },
+        text = {
+            Text("Une nouvelle sauvegarde sera envoyée dans Mon Drive${s.driveRootPath ?: ""}/" +
+                "${com.orphee.player.drive.BackupManager.FOLDER_NAME}. Les sauvegardes précédentes sont conservées.",
+                style = PixelType.body, color = p.textDim)
+        },
+        confirmButton = {
+            PixelTextButton("Sauvegarder", {
+                confirmBackup = false
+                backupMsg = "Sauvegarde en cours…"
+                scope.launch {
+                    backupMsg = runCatching { c.backup.backup() }.fold(
+                        { "Sauvegarde envoyée : $it" }, { "Échec de la sauvegarde : ${it.message?.take(150)}" })
+                }
+            }, icon = PixelIcons.Check)
+        },
+        dismissButton = { PixelTextButton("Annuler", { confirmBackup = false }) },
+    )
+
+    // ---- Restauration : choix de la sauvegarde ----
+    if (choosingBackup) {
+        var files by remember { mutableStateOf<List<com.orphee.player.drive.DriveFileItem>?>(null) }
+        var err by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) { runCatching { c.backup.list() }.onSuccess { files = it }.onFailure { err = it.message } }
+        AlertDialog(
+            onDismissRequest = { choosingBackup = false },
+            containerColor = p.surface,
+            title = { Text("CHOISIR UNE SAUVEGARDE", style = PixelType.title, color = p.text) },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    val list = files
+                    when {
+                        err != null -> item { Text("Erreur : $err", style = PixelType.bodySmall, color = p.accent) }
+                        list == null -> item { Text("Chargement…", style = PixelType.body, color = p.textDim) }
+                        list.isEmpty() -> item { Text("Aucune sauvegarde trouvée.", style = PixelType.body, color = p.textDim) }
+                        else -> items(list, key = { it.id }) { f ->
+                            Column(Modifier.fillMaxWidth().clickable { toRestore = f; choosingBackup = false }.padding(vertical = 10.dp)) {
+                                OneLine(f.name.removePrefix("orphee-sauvegarde-").removeSuffix(".json").replace('_', ' '), PixelType.body, p.text)
+                                Text("${f.size / 1024} Ko", style = PixelType.small, color = p.textDim)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { PixelTextButton("Annuler", { choosingBackup = false }) },
+        )
+    }
+
+    // ---- Restauration : double confirmation ----
+    toRestore?.let { f ->
+        var understood by remember(f.id) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { toRestore = null },
+            containerColor = p.surface,
+            title = { Text("RESTAURER ?", style = PixelType.title, color = p.accent) },
+            text = {
+                Column {
+                    Text("Sauvegarde : ${f.name}", style = PixelType.bodySmall, color = p.text)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Tes playlists, corrections, historique, propositions et réglages ACTUELS seront remplacés " +
+                        "par ceux de la sauvegarde. Tes fichiers de musique ne sont pas touchés. " +
+                        "Une copie de l'état actuel est gardée dans l'app par sécurité.",
+                        style = PixelType.body, color = p.textDim)
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth().clickable { understood = !understood }, verticalAlignment = Alignment.CenterVertically) {
+                        SelectBox(understood)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Je comprends que mes données actuelles seront remplacées", style = PixelType.bodySmall, color = p.text)
+                    }
+                }
+            },
+            confirmButton = {
+                PixelButton({
+                    if (!understood) return@PixelButton
+                    toRestore = null
+                    backupMsg = "Restauration en cours…"
+                    scope.launch {
+                        backupMsg = runCatching { c.backup.restore(f) }.fold(
+                            { r -> "Restauré : ${r.playlists} playlists, ${r.corrections} corrections, ${r.history} écoutes" +
+                                if (r.missing > 0) " · ${r.missing} titre(s) introuvable(s) sur ce téléphone" else "" },
+                            { "Échec de la restauration : ${it.message?.take(150)}" })
+                    }
+                }, enabled = understood, selected = understood) { fg ->
+                    Text("RESTAURER", style = PixelType.label, color = fg)
+                }
+            },
+            dismissButton = { PixelTextButton("Annuler", { toRestore = null }) },
+        )
     }
 
     if (picking) DriveFolderPicker(
