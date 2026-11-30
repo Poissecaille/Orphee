@@ -66,7 +66,7 @@ import com.orphee.player.ui.theme.LocalPalette
 import com.orphee.player.ui.theme.PixelType
 import kotlinx.coroutines.launch
 
-private enum class DlTab { SEARCH, DISCOVER, QUEUE, OPTIONS }
+private enum class DlTab { SEARCH, ARTIST, DISCOVER, QUEUE, OPTIONS }
 
 @Composable
 fun DownloadScreen(nav: Nav) {
@@ -145,6 +145,7 @@ fun DownloadScreen(nav: Nav) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             PixelTextButton("Chercher", { tab = DlTab.SEARCH }, selected = tab == DlTab.SEARCH, icon = PixelIcons.Search)
+            PixelTextButton("Artiste", { tab = DlTab.ARTIST }, selected = tab == DlTab.ARTIST, icon = PixelIcons.Person)
             PixelTextButton("Découvrir", { tab = DlTab.DISCOVER }, selected = tab == DlTab.DISCOVER, icon = PixelIcons.Disc)
             val active = jobs.count { !it.finished }
             PixelTextButton(if (active > 0) "File ($active)" else "File", { tab = DlTab.QUEUE }, selected = tab == DlTab.QUEUE, icon = PixelIcons.Queue)
@@ -225,6 +226,7 @@ fun DownloadScreen(nav: Nav) {
                     }
                 }
             }
+            DlTab.ARTIST -> ArtistTab(onQueued = {})
             DlTab.DISCOVER -> DiscoverTab()
             DlTab.QUEUE -> QueueTab(jobs)
             DlTab.OPTIONS -> OptionsTab { nav.open(com.orphee.player.ui.Routes.DRIVE) }

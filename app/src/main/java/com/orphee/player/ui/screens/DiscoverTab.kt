@@ -58,7 +58,7 @@ private val coverCache = LruCache<String, Bitmap>(60)
 
 /** Pochette distante (Deezer), réduite et affichée sans lissage pour l'effet pixel. */
 @Composable
-private fun RemoteCover(url: String?, seed: String, modifier: Modifier = Modifier, pixels: Int = 40) {
+internal fun RemoteCover(url: String?, seed: String, modifier: Modifier = Modifier, pixels: Int = 40) {
     var bmp by remember(url) { mutableStateOf(url?.let { coverCache.get(it) }) }
     LaunchedEffect(url) {
         if (url == null || bmp != null) return@LaunchedEffect

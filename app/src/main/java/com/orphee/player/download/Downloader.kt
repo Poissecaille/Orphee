@@ -148,6 +148,25 @@ class Downloader(
         }
     }
 
+    /**
+     * Téléchargement d'un album choisi dans l'onglet Artiste : si la playlist YouTube a autant de titres
+     * que l'album Deezer, on reprend les titres et numéros Deezer ; sinon artiste + album imposés.
+     */
+    fun downloadAlbum(youtubeUrl: String, artist: String, album: String, year: String?, deezerTracks: List<String>) {
+        scope.launch {
+            val outcome = search(youtubeUrl).getOrNull() ?: return@launch
+            val named = outcome.copy(playlistTitle = album)
+            val plId = playlistFor(named)
+            val exact = deezerTracks.isNotEmpty() && named.results.size == deezerTracks.size
+            named.results.forEachIndexed { i, r ->
+                val link = plId?.let { PlaylistLink(it, album, i) }
+                if (exact) enqueue(r.url, r.title, TrackMeta(deezerTracks[i], artist, album, MetadataGuesser.UNKNOWN_GENRE,
+                    year?.toIntOrNull(), i + 1), playlist = link)
+                else enqueue(r.url, r.title, null, albumOverride = album, playlist = link, forcedArtist = artist)
+            }
+        }
+    }
+
     /** Prépare (ou retrouve) la playlist Orphée correspondant à une playlist YouTube. */
     fun playlistFor(outcome: SearchOutcome): String? {
         if (!settings.settings.value.dlCreatePlaylist) return null

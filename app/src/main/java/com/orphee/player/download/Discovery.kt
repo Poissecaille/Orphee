@@ -277,6 +277,20 @@ class Discovery(
         }
     }
 
+    /** Album possédé (même tolérance que les propositions), pour l'onglet Artiste. */
+    fun isOwnedAlbum(artist: String, album: String) = owned(artist, album, music.library.value)
+
+    /** Ajout manuel à la liste « À télécharger » (onglet Artiste). */
+    fun addWish(s: Suggestion) {
+        if (_state.value.wishlist.any { it.key == s.key }) return
+        scope.launch(Dispatchers.IO) { load() }
+        decided[s.key] = "yes"
+        _state.update { it.copy(wishlist = it.wishlist + s, pool = it.pool.filterNot { p -> p.key == s.key }) }
+        save()
+    }
+
+    fun keyFor(artist: String, album: String) = keyOf(artist, album)
+
     /** Pour l'affichage : la proposition est-elle désormais dans la bibliothèque ? */
     fun isOwned(s: Suggestion) = owned(s.artist, s.album, music.library.value)
 
