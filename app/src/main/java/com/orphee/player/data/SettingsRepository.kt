@@ -78,6 +78,8 @@ data class AppSettings(
     val dlAskMetadata: Boolean = true,
     /** Crée une playlist Orphée pour chaque playlist YouTube téléchargée. */
     val dlCreatePlaylist: Boolean = true,
+    /** Recherche du style en ligne (iTunes, Deezer) quand YouTube ne le donne pas. */
+    val dlOnlineGenre: Boolean = true,
     /** Canal de mise à jour de yt-dlp : "stable" ou "nightly". */
     val dlChannel: String = "stable",
     val dlAutoUpdate: Boolean = true,
@@ -115,6 +117,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val dlLoudness = intPreferencesKey("dl_loudness")
         val dlAsk = booleanPreferencesKey("dl_ask")
         val dlCreatePlaylist = booleanPreferencesKey("dl_create_playlist")
+        val dlOnlineGenre = booleanPreferencesKey("dl_online_genre")
         val dlChannel = stringPreferencesKey("dl_channel")
         val dlAutoUpdate = booleanPreferencesKey("dl_auto_update")
         val dlLastUpdate = longPreferencesKey("dl_last_update")
@@ -159,6 +162,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             dlLoudness = this[Keys.dlLoudness] ?: d.dlLoudness,
             dlAskMetadata = this[Keys.dlAsk] ?: d.dlAskMetadata,
             dlCreatePlaylist = this[Keys.dlCreatePlaylist] ?: d.dlCreatePlaylist,
+            dlOnlineGenre = this[Keys.dlOnlineGenre] ?: d.dlOnlineGenre,
             dlChannel = this[Keys.dlChannel] ?: d.dlChannel,
             dlAutoUpdate = this[Keys.dlAutoUpdate] ?: d.dlAutoUpdate,
             dlLastUpdate = this[Keys.dlLastUpdate] ?: d.dlLastUpdate,
@@ -201,6 +205,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setDlLoudness(v: Int) = edit { it[Keys.dlLoudness] = v }
     suspend fun setDlAsk(v: Boolean) = edit { it[Keys.dlAsk] = v }
     suspend fun setDlCreatePlaylist(v: Boolean) = edit { it[Keys.dlCreatePlaylist] = v }
+    suspend fun setDlOnlineGenre(v: Boolean) = edit { it[Keys.dlOnlineGenre] = v }
     suspend fun setDlChannel(v: String) = edit { it[Keys.dlChannel] = v }
     suspend fun setDlAutoUpdate(v: Boolean) = edit { it[Keys.dlAutoUpdate] = v }
     suspend fun setDlLastUpdate(v: Long) = edit { it[Keys.dlLastUpdate] = v }

@@ -250,8 +250,14 @@ class Downloader(
     suspend fun guess(url: String, playlistTitle: String? = null): Result<TrackMeta> {
         if (!ensureReady()) return Result.failure(IllegalStateException("Moteur indisponible"))
         return withContext(Dispatchers.IO) {
-            runCatching { MetadataGuesser.guess(fetchInfo(url), playlistTitle, music.library.value) }
+            runCatching { withOnlineGenre(MetadataGuesser.guess(fetchInfo(url), playlistTitle, music.library.value)) }
         }
+    }
+
+    /** Complète le style via iTunes / Deezer si rien n'a été trouvé localement. */
+    private fun withOnlineGenre(meta: TrackMeta): TrackMeta {
+        if (meta.genre != MetadataGuesser.UNKNOWN_GENRE || !settings.settings.value.dlOnlineGenre) return meta
+        return GenreResolver.online(meta.artist, meta.title)?.let { meta.copy(genre = it) } ?: meta
     }
 
     private fun fetchInfo(url: String): JSONObject {
@@ -323,7 +329,7 @@ class Downloader(
         try {
             val meta: TrackMeta = job.meta ?: run {
                 update(job.id) { it.copy(status = JobStatus.ANALYZING) }; tick()
-                val guessed = MetadataGuesser.guess(fetchInfo(job.url), job.albumOverride, music.library.value)
+                val guessed = withOnlineGenre(MetadataGuesser.guess(fetchInfo(job.url), job.albumOverride, music.library.value))
                 update(job.id) { it.copy(meta = guessed) }
                 guessed
             }

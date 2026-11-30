@@ -106,6 +106,7 @@ fun TrackRow(
     val current = state.currentId == track.id
     var menu by remember { mutableStateOf(false) }
     var addDialog by remember { mutableStateOf(false) }
+    var genreDialog by remember { mutableStateOf(false) }
 
     Row(
         Modifier
@@ -146,10 +147,12 @@ fun TrackRow(
                 nav = nav,
                 playlistId = playlistId,
                 onAddToPlaylist = { addDialog = true },
+                onChangeGenre = { genreDialog = true },
             )
         }
     }
     if (addDialog) AddToPlaylistDialog(listOf(track)) { addDialog = false }
+    if (genreDialog) GenreDialog(listOf(track)) { genreDialog = false }
 }
 
 @Composable
@@ -160,6 +163,7 @@ fun TrackMenu(
     nav: Nav?,
     playlistId: String?,
     onAddToPlaylist: () -> Unit,
+    onChangeGenre: () -> Unit = {},
 ) {
     val c = LocalContainer.current
     val p = LocalPalette.current
@@ -167,6 +171,7 @@ fun TrackMenu(
         MenuItem("Lire ensuite", PixelIcons.Next, onDismiss) { c.player.playNext(listOf(track)) }
         MenuItem("Ajouter à la file", PixelIcons.Queue, onDismiss) { c.player.enqueue(listOf(track)) }
         MenuItem("Ajouter à une playlist", PixelIcons.Playlist, onDismiss, onAddToPlaylist)
+        MenuItem("Changer le style (${track.genre})", PixelIcons.Star, onDismiss, onChangeGenre)
         val fav = c.playlists.isFavorite(track.id)
         MenuItem(if (fav) "Retirer des favoris" else "Ajouter aux favoris", if (fav) PixelIcons.HeartOutline else PixelIcons.Heart, onDismiss) {
             c.playlists.toggleFavorite(track.id)
@@ -292,7 +297,9 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
     val c = LocalContainer.current
     val p = LocalPalette.current
     var addDialog by remember { mutableStateOf(false) }
+    var genreDialog by remember { mutableStateOf(false) }
     if (addDialog) AddToPlaylistDialog(tracks()) { addDialog = false; onClear() }
+    if (genreDialog) GenreDialog(tracks()) { genreDialog = false; onClear() }
     androidx.activity.compose.BackHandler(onBack = onClear)
     Column(Modifier.fillMaxWidth().background(p.surface).pixelBox(p.accent).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -303,6 +310,7 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             PixelTextButton("Playlist", { addDialog = true }, icon = PixelIcons.Plus)
+            PixelTextButton("Style", { genreDialog = true }, icon = PixelIcons.Star)
             PixelIconButton(PixelIcons.Play, { c.player.play(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Next, { c.player.playNext(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Queue, { c.player.enqueue(tracks()); onClear() }, size = 18.dp)

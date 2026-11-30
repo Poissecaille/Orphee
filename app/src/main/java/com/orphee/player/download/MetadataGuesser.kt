@@ -19,6 +19,8 @@ data class TrackMeta(
  * le titre (« Artiste - Titre (Official Video) ») et on se rabat sur la chaîne.
  */
 object MetadataGuesser {
+    const val UNKNOWN_GENRE = "Sans genre"
+
     private val noise = Regex(
         """\s*[\(\[【][^\)\]】]*(official|officiel|officielle|lyrics?|paroles|audio|video|vidéo|clip|visuali[sz]er|""" +
             """hd|hq|4k|mv|m/v|live session|full album)[^\)\]】]*[\)\]】]""",
@@ -58,8 +60,10 @@ object MetadataGuesser {
 
         val genre = info.optString("genre").takeIf { it.isNotBlank() }
             ?: library.artists.firstOrNull { it.name.equals(artist, ignoreCase = true) }
-                ?.tracks?.groupingBy { it.genre }?.eachCount()?.maxByOrNull { it.value }?.key
-            ?: "Sans genre"
+                ?.tracks?.map { it.genre }?.filter { it != UNKNOWN_GENRE }
+                ?.groupingBy { it }?.eachCount()?.maxByOrNull { it.value }?.key
+            ?: GenreResolver.fromYoutube(info)
+            ?: UNKNOWN_GENRE
 
         val year = info.optInt("release_year", 0).takeIf { it > 0 }
             ?: info.optString("upload_date").take(4).toIntOrNull()

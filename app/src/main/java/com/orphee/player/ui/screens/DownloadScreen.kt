@@ -339,6 +339,13 @@ private fun OptionsTab() {
             scope.launch { c.settings.setDlAsk(v) }
         }
 
+        SectionTitle("Style musical", Modifier.padding(top = 14.dp))
+        ToggleRow("Recherche en ligne du style", "Si YouTube ne le donne pas : iTunes puis Deezer (artiste + titre envoyés)", s.dlOnlineGenre) { v ->
+            scope.launch { c.settings.setDlOnlineGenre(v) }
+        }
+        Text("Ordre de détection : tag YouTube → style de l'artiste dans ta bibliothèque → hashtags / tags de la vidéo (#metalcore…) → iTunes → Deezer.",
+            style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 4.dp))
+
         SectionTitle("Playlists", Modifier.padding(top = 14.dp))
         ToggleRow("Créer les playlists", "Une playlist YouTube téléchargée devient une playlist Orphée (même ordre)", s.dlCreatePlaylist) { v ->
             scope.launch { c.settings.setDlCreatePlaylist(v) }

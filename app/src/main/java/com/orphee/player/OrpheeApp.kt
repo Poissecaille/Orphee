@@ -4,6 +4,7 @@ import android.app.Application
 import com.orphee.player.audio.AudioAnalyzer
 import com.orphee.player.audio.EqualizerController
 import com.orphee.player.data.ArtLoader
+import com.orphee.player.data.GenreOverrides
 import com.orphee.player.data.MusicRepository
 import com.orphee.player.data.PlaylistRepository
 import com.orphee.player.data.SettingsRepository
@@ -28,7 +29,8 @@ class OrpheeApp : Application() {
 class AppContainer(app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = SettingsRepository(app, scope)
-    val music = MusicRepository(app, settings, scope)
+    val genreOverrides = GenreOverrides(app, scope)
+    val music = MusicRepository(app, settings, scope, genreOverrides)
     val playlists = PlaylistRepository(app, scope)
     val analyzer = AudioAnalyzer()
     val equalizer = EqualizerController(settings, scope)

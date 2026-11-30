@@ -66,6 +66,7 @@ class MusicRepository(
     private val context: Context,
     private val settings: SettingsRepository,
     private val scope: CoroutineScope,
+    private val genreOverrides: GenreOverrides,
 ) {
     private val allTracks = MutableStateFlow<List<Track>>(emptyList())
     private val _loaded = MutableStateFlow(false)
@@ -76,12 +77,13 @@ class MusicRepository(
     val library: StateFlow<Library> = combine(
         allTracks,
         settings.settings.map { Triple(it.folders, it.scanAll, it.minDurationSec) }.distinctUntilChanged(),
-    ) { tracks, (folders, scanAll, minSec) ->
+        genreOverrides.map,
+    ) { tracks, (folders, scanAll, minSec), overrides ->
         val filtered = tracks.filter { t ->
             t.durationMs >= minSec * 1000L &&
                 (scanAll || folders.any { f -> t.volume == f.volume && t.relativePath.startsWith(f.relativePath, ignoreCase = true) })
         }
-        Library.build(filtered)
+        Library.build(filtered.map { t -> overrides[t.id]?.let { g -> t.copy(genre = g) } ?: t })
     }.stateIn(scope, SharingStarted.Eagerly, Library())
 
     private var observerRegistered = false
