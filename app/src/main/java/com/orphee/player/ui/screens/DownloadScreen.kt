@@ -369,6 +369,11 @@ private fun OptionsTab(navToDrive: () -> Unit) {
             if (s.driveRootId != null) PixelTextButton("Synchroniser", { c.drive.startSync() }, icon = PixelIcons.Refresh)
         }
 
+        SectionTitle("Paroles", Modifier.padding(top = 14.dp))
+        ToggleRow("Intégrer les paroles aux MP3", "Recherche LRCLIB à la conversion ; texte + version synchronisée dans le fichier", s.dlEmbedLyrics) { v ->
+            scope.launch { c.settings.setDlEmbedLyrics(v) }
+        }
+
         SectionTitle("Style musical", Modifier.padding(top = 14.dp))
         ToggleRow("Recherche en ligne du style", "Si YouTube ne le donne pas : iTunes puis Deezer (artiste + titre envoyés)", s.dlOnlineGenre) { v ->
             scope.launch { c.settings.setDlOnlineGenre(v) }

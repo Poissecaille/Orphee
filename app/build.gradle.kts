@@ -12,8 +12,8 @@ android {
         applicationId = "com.orphee.player"
         minSdk = 33
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.14.0"
+        versionCode = 20
+        versionName = "0.15.0"
         // Nothing Phone = arm64 ; évite d'embarquer Python/ffmpeg pour 4 architectures
         ndk { abiFilters += "arm64-v8a" }
     }

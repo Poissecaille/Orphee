@@ -82,6 +82,8 @@ data class AppSettings(
     val dlCreatePlaylist: Boolean = true,
     /** Recherche du style en ligne (iTunes, Deezer) quand YouTube ne le donne pas. */
     val dlOnlineGenre: Boolean = true,
+    /** Intègre les paroles (LRCLIB) dans les MP3 convertis. */
+    val dlEmbedLyrics: Boolean = true,
     /** Google Drive : dossier racine (id + chemin affiché), compte, synchro auto. */
     val driveRootId: String? = null,
     val driveRootPath: String? = null,
@@ -128,6 +130,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val dlAsk = booleanPreferencesKey("dl_ask")
         val dlCreatePlaylist = booleanPreferencesKey("dl_create_playlist")
         val dlOnlineGenre = booleanPreferencesKey("dl_online_genre")
+        val dlEmbedLyrics = booleanPreferencesKey("dl_embed_lyrics")
         val driveRootId = stringPreferencesKey("drive_root_id")
         val driveRootPath = stringPreferencesKey("drive_root_path")
         val driveAccount = stringPreferencesKey("drive_account")
@@ -180,6 +183,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             dlAskMetadata = this[Keys.dlAsk] ?: d.dlAskMetadata,
             dlCreatePlaylist = this[Keys.dlCreatePlaylist] ?: d.dlCreatePlaylist,
             dlOnlineGenre = this[Keys.dlOnlineGenre] ?: d.dlOnlineGenre,
+            dlEmbedLyrics = this[Keys.dlEmbedLyrics] ?: d.dlEmbedLyrics,
             driveRootId = this[Keys.driveRootId],
             driveRootPath = this[Keys.driveRootPath],
             driveAccount = this[Keys.driveAccount],
@@ -230,6 +234,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setDlAsk(v: Boolean) = edit { it[Keys.dlAsk] = v }
     suspend fun setDlCreatePlaylist(v: Boolean) = edit { it[Keys.dlCreatePlaylist] = v }
     suspend fun setDlOnlineGenre(v: Boolean) = edit { it[Keys.dlOnlineGenre] = v }
+    suspend fun setDlEmbedLyrics(v: Boolean) = edit { it[Keys.dlEmbedLyrics] = v }
     suspend fun setDriveRoot(id: String?, path: String?) = edit {
         if (id == null) { it.remove(Keys.driveRootId); it.remove(Keys.driveRootPath) }
         else { it[Keys.driveRootId] = id; it[Keys.driveRootPath] = path ?: "" }

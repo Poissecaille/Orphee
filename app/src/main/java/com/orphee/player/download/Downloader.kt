@@ -48,7 +48,7 @@ enum class JobStatus(val label: String) {
     ANALYZING("Analyse"),
     DOWNLOADING("Téléchargement"),
     CONVERTING("Conversion + égalisation"),
-    EMBEDDING("Pochette + tags"),
+    EMBEDDING("Pochette, tags, paroles"),
     SAVING("Enregistrement"),
     DONE("Terminé"),
     ERROR("Erreur"),
@@ -93,6 +93,7 @@ class Downloader(
     private val music: MusicRepository,
     private val playlists: PlaylistRepository,
     private val scope: CoroutineScope,
+    private val lyrics: com.orphee.player.lyrics.LyricsRepository,
 ) {
     /** Titre terminé en attente d'apparaître dans MediaStore pour être ajouté à sa playlist. */
     private data class PendingLink(val link: PlaylistLink, val title: String, val artist: String, val savedAt: Long)
@@ -405,6 +406,18 @@ class Downloader(
 
             val mp3 = out.listFiles()?.firstOrNull { it.extension.equals("mp3", true) }
                 ?: error("Fichier MP3 introuvable après conversion")
+            // Paroles intégrées au MP3 (USLT texte + SYLT synchronisé), si trouvées sur LRCLIB
+            if (s.dlEmbedLyrics) {
+                update(job.id) { it.copy(status = JobStatus.EMBEDDING) }; tick()
+                val durationMs = runCatching {
+                    android.media.MediaMetadataRetriever().use { r ->
+                        r.setDataSource(mp3.absolutePath)
+                        r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    }
+                }.getOrNull() ?: 0L
+                runCatching { lyrics.fetch(meta.artist, meta.title, meta.album, durationMs) }.getOrNull()
+                    ?.let { com.orphee.player.lyrics.EmbeddedLyrics.writeMp3(mp3, it) }
+            }
             update(job.id) { it.copy(status = JobStatus.SAVING) }; tick()
             val where = saver.save(mp3, meta, s.dlLayout, s.dlFolderUri)
             job.playlist?.let { link ->

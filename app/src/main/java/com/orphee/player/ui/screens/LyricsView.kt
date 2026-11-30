@@ -52,7 +52,11 @@ fun LyricsView(track: Track?, positionMs: Long, modifier: Modifier = Modifier) {
                 Text("Pas de paroles trouvées.", style = PixelType.body, color = p.textDim)
                 if (track != null) PixelTextButton("Réessayer", { c.lyrics.forget(track); retry++ })
             }
-            !l.synced.isNullOrEmpty() -> SyncedLyrics(l.synced, positionMs)
+            !l.synced.isNullOrEmpty() -> Column(Modifier.fillMaxSize()) {
+                Text("Source : ${c.lyrics.lastSource}", style = PixelType.small, color = p.textDim,
+                    modifier = Modifier.align(Alignment.End).padding(end = 4.dp))
+                SyncedLyrics(l.synced, positionMs)
+            }
             else -> Text(
                 l.plain.orEmpty(), style = PixelType.body, color = p.text, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),

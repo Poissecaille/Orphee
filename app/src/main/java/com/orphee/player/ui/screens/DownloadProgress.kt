@@ -51,7 +51,7 @@ private val steps = listOf(
     JobStatus.ANALYZING to "Analyse",
     JobStatus.DOWNLOADING to "Téléch.",
     JobStatus.CONVERTING to "MP3+vol.",
-    JobStatus.EMBEDDING to "Pochette",
+    JobStatus.EMBEDDING to "Tags",
     JobStatus.SAVING to "Rangement",
 )
 

@@ -21,10 +21,17 @@ data class Lyrics(val synced: List<Pair<Long, String>>?, val plain: String?) {
  * Paroles via LRCLIB (lrclib.net, API publique sans clé), mises en cache dans l'app.
  * Seuls l'artiste, le titre, l'album et la durée sont envoyés.
  */
-class LyricsRepository(context: Context) {
+class LyricsRepository(private val context: Context) {
     private val dir = File(context.filesDir, "lyrics").apply { mkdirs() }
 
+    /** Source des dernières paroles renvoyées (pour l'affichage). */
+    @Volatile var lastSource: String = ""
+        private set
+
     suspend fun get(track: Track, allowNetwork: Boolean): Lyrics? = withContext(Dispatchers.IO) {
+        // 1. paroles intégrées au fichier (prioritaires, disponibles hors ligne)
+        EmbeddedLyrics.read(context, track.uri, track.displayName)?.let { lastSource = "fichier"; return@withContext it }
+        lastSource = "LRCLIB"
         val cache = File(dir, "${track.id}.json")
         if (cache.exists()) return@withContext runCatching { fromJson(JSONObject(cache.readText())) }.getOrNull()
         if (!allowNetwork) return@withContext null
@@ -36,22 +43,25 @@ class LyricsRepository(context: Context) {
 
     fun forget(track: Track) { File(dir, "${track.id}.json").delete() }
 
-    private fun fetch(t: Track): Lyrics? {
+    private fun fetch(t: Track): Lyrics? = fetch(t.artist, t.title, t.album, t.durationMs)
+
+    /** Recherche LRCLIB (bloquant) : utilisée aussi par le téléchargeur pour intégrer les paroles au MP3. */
+    fun fetch(artistName: String, trackTitle: String, album: String, durationMs: Long): Lyrics? {
         // « Artiste d'origine – Titre » (playlists regroupées) : on tente aussi ce couple
         val candidates = buildList {
-            add(t.artist to t.title)
-            val sep = listOf(" – ", " - ").firstOrNull { t.title.contains(it) }
-            if (sep != null) add(t.title.substringBefore(sep).trim() to t.title.substringAfter(sep).trim())
+            add(artistName to trackTitle)
+            val sep = listOf(" – ", " - ").firstOrNull { trackTitle.contains(it) }
+            if (sep != null) add(trackTitle.substringBefore(sep).trim() to trackTitle.substringAfter(sep).trim())
         }
         for ((artist, title) in candidates) {
-            val q = "artist_name=${enc(artist)}&track_name=${enc(title)}&album_name=${enc(t.album)}&duration=${t.durationMs / 1000}"
+            val q = "artist_name=${enc(artist)}&track_name=${enc(title)}&album_name=${enc(album)}&duration=${durationMs / 1000}"
             get("https://lrclib.net/api/get?$q")?.let { o -> parse(o)?.let { return it } }
             get("https://lrclib.net/api/search?track_name=${enc(title)}&artist_name=${enc(artist)}")?.let { body ->
                 val arr = runCatching { JSONArray(body.toString()) }.getOrNull()
                 if (arr != null) for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     val dur = o.optDouble("duration", 0.0)
-                    if (dur > 0 && kotlin.math.abs(dur - t.durationMs / 1000.0) > 8) continue
+                    if (dur > 0 && durationMs > 0 && kotlin.math.abs(dur - durationMs / 1000.0) > 8) continue
                     parse(o)?.let { return it }
                 }
             }

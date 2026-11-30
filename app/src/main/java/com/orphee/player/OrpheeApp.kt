@@ -43,7 +43,7 @@ class AppContainer(app: Application) {
     val player = PlayerConnection(app, scope)
     val artLoader = ArtLoader(app)
     val lyrics = com.orphee.player.lyrics.LyricsRepository(app)
-    val downloader = Downloader(app, settings, music, playlists, scope)
+    val downloader = Downloader(app, settings, music, playlists, scope, lyrics)
     val drive = DriveSync(app, settings, music, scope)
     val discovery = Discovery(app, music, history, downloader, scope)
     val backup = com.orphee.player.drive.BackupManager(app, settings, music, playlists, genreOverrides, history, discovery, drive)
