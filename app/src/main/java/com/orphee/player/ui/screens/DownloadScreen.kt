@@ -87,12 +87,23 @@ fun DownloadScreen(nav: Nav) {
     // résultat en cours d'édition des métadonnées
     var editing by remember { mutableStateOf<Pair<SearchResult, TrackMeta?>?>(null) }
     var batch by remember { mutableStateOf<SearchOutcome?>(null) }
+    var imported by remember { mutableStateOf<com.orphee.player.download.ImportedList?>(null) }
+    var confirmImport by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { if (dl.ensureReady()) dl.autoUpdateIfDue() }
 
     fun runSearch() {
         if (query.isBlank()) return
-        searching = true; error = null; outcome = null
+        searching = true; error = null; outcome = null; imported = null
+        if (com.orphee.player.download.PlaylistImporter.isSupported(query)) {
+            scope.launch {
+                runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.orphee.player.download.PlaylistImporter.load(query) } }
+                    .onSuccess { imported = it }
+                    .onFailure { error = it.message ?: "Import impossible" }
+                searching = false
+            }
+            return
+        }
         scope.launch {
             dl.search(query).fold(
                 onSuccess = { outcome = it },
@@ -167,10 +178,12 @@ fun DownloadScreen(nav: Nav) {
                         Spacer(Modifier.height(8.dp))
                         PixelTextButton("Mettre à jour yt-dlp", { dl.updateEngine() }, icon = PixelIcons.Refresh)
                     }
+                    imported != null -> ImportPreview(imported!!) { confirmImport = true }
                     outcome == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         com.orphee.player.ui.components.Mascot(96.dp, Modifier.padding(top = 24.dp))
                         Text(
-                        "Tape une recherche, colle un lien (vidéo ou playlist), ou partage une vidéo depuis l'app YouTube vers Orphée.\n\n" +
+                        "Tape une recherche, colle un lien YouTube (vidéo ou playlist) ou un lien de playlist / album Spotify ou Deezer, " +
+                            "ou partage depuis ces apps vers Orphée.\n\n" +
                             "Ne télécharge que des contenus que tu as le droit de copier.",
                         style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(16.dp),
                     )
@@ -216,6 +229,30 @@ fun DownloadScreen(nav: Nav) {
             DlTab.QUEUE -> QueueTab(jobs)
             DlTab.OPTIONS -> OptionsTab { nav.open(com.orphee.player.ui.Routes.DRIVE) }
         }
+    }
+
+    if (confirmImport) imported?.let { list ->
+        AlertDialog(
+            onDismissRequest = { confirmImport = false },
+            containerColor = p.surface,
+            title = { Text("IMPORTER ${list.tracks.size} TITRES ?", style = PixelType.title, color = p.text) },
+            text = {
+                Text("« ${list.name} » (${list.source}) : chaque titre sera cherché sur YouTube puis converti en MP3, " +
+                    "rangé sous son artiste et son album d'origine" +
+                    (if (settings.dlCreatePlaylist) ", et ajouté à une playlist Orphée du même nom" else "") +
+                    ". Compte environ 30 s à 1 min par titre. Le résultat YouTube peut parfois être une autre version du morceau.",
+                    style = PixelType.body, color = p.textDim)
+            },
+            confirmButton = {
+                PixelTextButton("Importer", {
+                    dl.importList(list)
+                    confirmImport = false
+                    imported = null
+                    tab = DlTab.QUEUE
+                }, icon = PixelIcons.Download)
+            },
+            dismissButton = { PixelTextButton("Annuler", { confirmImport = false }) },
+        )
     }
 
     batch?.let { o ->
@@ -487,3 +524,32 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit) {
     }
 }
 
+
+
+/** Aperçu d'une playlist / d'un album Spotify ou Deezer avant import. */
+@Composable
+private fun ImportPreview(list: com.orphee.player.download.ImportedList, onImport: () -> Unit) {
+    val p = LocalPalette.current
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    OneLine(list.name, PixelType.title, p.text)
+                    Text("${list.source} · ${if (list.isAlbum) "album" else "playlist"} · ${list.tracks.size} titres",
+                        style = PixelType.bodySmall, color = p.textDim)
+                }
+                PixelTextButton("Importer", onImport, icon = PixelIcons.Download)
+            }
+        }
+        items(list.tracks.withIndex().toList(), key = { it.index }) { (i, t) ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", style = PixelType.label, color = p.textDim, modifier = Modifier.width(32.dp))
+                Column(Modifier.weight(1f)) {
+                    OneLine(t.title, PixelType.body, p.text)
+                    OneLine(listOfNotNull(t.artist, t.album).joinToString(" · "), PixelType.bodySmall, p.textDim)
+                }
+                if (t.durationMs > 0) Text(formatDuration(t.durationMs), style = PixelType.small, color = p.textDim)
+            }
+        }
+    }
+}

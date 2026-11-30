@@ -127,6 +127,27 @@ class Downloader(
         }
     }
 
+    /**
+     * Import d'une playlist / d'un album Spotify ou Deezer : chaque titre est cherché sur YouTube
+     * (« artiste titre audio ») et téléchargé avec les métadonnées d'origine, dans l'ordre.
+     */
+    fun importList(list: ImportedList) {
+        val plId = if (settings.settings.value.dlCreatePlaylist) playlists.findOrCreateForSource(list.url, list.name) else null
+        list.tracks.forEachIndexed { i, t ->
+            val meta = TrackMeta(
+                title = t.title, artist = t.artist, album = t.album.orEmpty(),
+                genre = MetadataGuesser.UNKNOWN_GENRE,
+                trackNumber = if (list.isAlbum) i + 1 else null,
+            )
+            enqueue(
+                url = "ytsearch1:${t.artist} ${t.title} audio",
+                title = "${t.artist} – ${t.title}",
+                meta = meta,
+                playlist = plId?.let { PlaylistLink(it, list.name, i) },
+            )
+        }
+    }
+
     /** Prépare (ou retrouve) la playlist Orphée correspondant à une playlist YouTube. */
     fun playlistFor(outcome: SearchOutcome): String? {
         if (!settings.settings.value.dlCreatePlaylist) return null
@@ -357,7 +378,12 @@ class Downloader(
         val s = settings.settings.value
         val out = File(workDir, job.id)
         try {
-            val meta: TrackMeta = job.meta ?: run {
+            val meta: TrackMeta = job.meta?.let { known ->
+                // import Spotify/Deezer : métadonnées connues, on complète album et style
+                var m = known
+                if (m.album.isBlank()) m = m.copy(album = PlaylistImporter.albumOf(m.artist, m.title) ?: "Singles")
+                withOnlineGenre(m).also { done -> if (done != known) update(job.id) { it.copy(meta = done) } }
+            } ?: run {
                 update(job.id) { it.copy(status = JobStatus.ANALYZING) }; tick()
                 val guessed = withOnlineGenre(MetadataGuesser.guess(fetchInfo(job.url), job.albumOverride, music.library.value))
                     .let { g -> job.forcedArtist?.let { forced -> unify(g, forced, job) } ?: g }

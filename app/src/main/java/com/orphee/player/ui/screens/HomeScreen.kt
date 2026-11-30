@@ -298,6 +298,15 @@ fun HomeScreen(nav: Nav) {
             AlbumCarousel(randomAlbums, nav)
         }
 
+        // Stockage
+        item {
+            val storage = remember(library, events) { storageStats(library, events) }
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SectionTitle("Stockage", Modifier.padding(top = 12.dp))
+                StorageCard(storage) { nav.open(Routes.STORAGE) }
+            }
+        }
+
         // 11. Bilan de la bibliothèque
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
