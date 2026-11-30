@@ -183,7 +183,7 @@ class GlyphController(
         if (!awaitConnected(connected)) { _status.value = "Service Glyph injoignable"; return null }
         val ok = runCatching { cls.method("register", String::class.java)?.invoke(manager, device) as? Boolean }.getOrNull()
         if (ok == false) { _status.value = "Glyph refusé (mode debug activé ? clé)"; return null }
-        runCatching { cls.method("setGlyphMatrixTimeout", Boolean::class.javaPrimitiveType)?.invoke(manager, false) }
+        runCatching { cls.method("setGlyphMatrixTimeout", Boolean::class.javaPrimitiveType!!)?.invoke(manager, false) }
         val setFrame = cls.method("setAppMatrixFrame", IntArray::class.java)
             ?: cls.method("setMatrixFrame", IntArray::class.java) ?: return null
         return object : Backend {
