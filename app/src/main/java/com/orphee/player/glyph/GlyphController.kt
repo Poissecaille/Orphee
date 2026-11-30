@@ -53,6 +53,22 @@ class GlyphController(
 
     fun setPlaying(isPlaying: Boolean) { playing.value = isPlaying }
 
+    /** Allume tout le Glyph 2 s, même sans lecture, pour vérifier la connexion. */
+    fun test() {
+        if (!sdkPresent()) { _status.value = "SDK Glyph absent de cette version"; return }
+        scope.launch(Dispatchers.Default) {
+            val existing = backend
+            val b = existing ?: runCatching { connect() }.onFailure {
+                _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}"
+            }.getOrNull() ?: return@launch
+            _status.value = "Test : ${b.name}"
+            runCatching { b.test() }.onFailure { _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}" }
+            delay(2000)
+            if (existing == null) runCatching { b.close() } else runCatching { b.render(0f, FloatArray(12)) }
+            if (_status.value.startsWith("Test")) _status.value = if (existing == null) "Test terminé : ${b.name}" else "Actif : ${b.name}"
+        }
+    }
+
     private fun sdkPresent() = runCatching { Class.forName(KETCHUM + "GlyphManager") }.isSuccess ||
         runCatching { Class.forName(KETCHUM + "GlyphMatrixManager") }.isSuccess
 
@@ -61,7 +77,11 @@ class GlyphController(
         if (!sdkPresent()) { _status.value = "SDK Glyph absent de cette version"; return }
         loop = scope.launch(Dispatchers.Default) {
             val b = runCatching { connect() }.onFailure { Log.w(TAG, "Glyph", it) }.getOrNull()
-            if (b == null) { _status.value = "Connexion Glyph impossible (mode debug activé ?)"; return@launch }
+            if (b == null) {
+                if (!_status.value.startsWith("Modèle") && !_status.value.startsWith("Glyph refusé") && !_status.value.startsWith("Service"))
+                    _status.value = "Connexion Glyph impossible (mode debug activé ?)"
+                return@launch
+            }
             backend = b
             _status.value = "Actif : ${b.name}"
             val bars = FloatArray(MATRIX_BARS)
@@ -96,29 +116,44 @@ class GlyphController(
         val name: String
         val frameDelayMs: Long
         fun render(energy: Float, bars: FloatArray)
+        fun test()
         fun close()
     }
 
     private suspend fun connect(): Backend? {
-        val device = detectDevice()
-        return connectMatrix(device) ?: connectClassic(device)
+        val detected = detectDevice()
+        if (detected == null) {
+            _status.value = "Modèle non reconnu par le SDK Glyph (${Build.MODEL})"
+            return null
+        }
+        val (code, device) = detected
+        val n = matrixLength()
+        return if (n > 0) connectMatrix(device, n, code) else connectClassic(device, code)
     }
 
-    /** Détecte le code appareil via com.nothing.ketchum.Common.isXXXXX() puis Glyph.DEVICE_XXXXX. */
-    private fun detectDevice(): String? {
-        val common = runCatching { Class.forName(KETCHUM + "Common") }.getOrNull()
+    /**
+     * Détecte l'appareil via com.nothing.ketchum.Common.isXXXXX[p]() puis Glyph.DEVICE_XXXXX[p].
+     * Les variantes « p » (ex. 25111p = Phone (4a) Pro, avec matrice) sont testées en premier.
+     */
+    private fun detectDevice(): Pair<String, String>? {
+        val common = runCatching { Class.forName(KETCHUM + "Common") }.getOrNull() ?: return null
         val glyph = runCatching { Class.forName(KETCHUM + "Glyph") }.getOrNull()
-        val code = common?.methods
-            ?.filter { it.name.matches(Regex("is\\d{5}")) && it.parameterCount == 0 && it.returnType == Boolean::class.javaPrimitiveType }
-            ?.firstOrNull { runCatching { it.invoke(null) as Boolean }.getOrDefault(false) }
-            ?.name?.removePrefix("is")
-        if (code != null) {
-            val field = runCatching { glyph?.getField("DEVICE_$code")?.get(null) as? String }.getOrNull()
-            return field ?: code
+        val candidates = common.methods
+            .filter { it.name.matches(Regex("is\\d{5}[a-z]?")) && it.parameterCount == 0 && it.returnType == Boolean::class.javaPrimitiveType }
+            .sortedByDescending { it.name.length }
+        val hit = candidates.firstOrNull { runCatching { it.invoke(null) as Boolean }.getOrDefault(false) }
+        if (hit == null) {
+            Log.i(TAG, "Appareil non reconnu par le SDK (${Build.MODEL})")
+            return null
         }
-        Log.i(TAG, "Appareil non reconnu par le SDK (${Build.MODEL})")
-        return null
+        val code = hit.name.removePrefix("is")
+        val device = runCatching { glyph?.getField("DEVICE_$code")?.get(null) as? String }.getOrNull() ?: code
+        return code to device
     }
+
+    private fun matrixLength(): Int = runCatching {
+        Class.forName(KETCHUM + "Common").getMethod("getDeviceMatrixLength").invoke(null) as Int
+    }.getOrDefault(0)
 
     private fun <T> callback(iface: Class<*>, onConnected: () -> T): Any =
         Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, m, _ ->
@@ -138,37 +173,42 @@ class GlyphController(
     private fun Class<*>.method(name: String, vararg types: Class<*>): Method? =
         runCatching { getMethod(name, *types) }.getOrNull()
 
-    private suspend fun connectMatrix(device: String?): Backend? {
+    private suspend fun connectMatrix(device: String, size: Int, code: String): Backend? {
         val cls = runCatching { Class.forName(KETCHUM + "GlyphMatrixManager") }.getOrNull() ?: return null
         val cbIface = runCatching { Class.forName(KETCHUM + "GlyphMatrixManager\$Callback") }.getOrNull() ?: return null
         val manager = cls.method("getInstance", Context::class.java)?.invoke(null, context) ?: return null
         val connected = MutableStateFlow(false)
         val init = cls.method("init", cbIface) ?: return null
         init.invoke(manager, callback(cbIface) { connected.value = true })
-        if (!awaitConnected(connected)) return null
-        if (device != null) runCatching { cls.method("register", String::class.java)?.invoke(manager, device) }
+        if (!awaitConnected(connected)) { _status.value = "Service Glyph injoignable"; return null }
+        val ok = runCatching { cls.method("register", String::class.java)?.invoke(manager, device) as? Boolean }.getOrNull()
+        if (ok == false) { _status.value = "Glyph refusé (mode debug activé ? clé)"; return null }
+        runCatching { cls.method("setGlyphMatrixTimeout", Boolean::class.javaPrimitiveType)?.invoke(manager, false) }
         val setFrame = cls.method("setAppMatrixFrame", IntArray::class.java)
             ?: cls.method("setMatrixFrame", IntArray::class.java) ?: return null
         return object : Backend {
-            override val name = "Glyph Matrix"
+            override val name = "Glyph Matrix ${size}×$size ($code)"
             override val frameDelayMs = 50L
-            private val pixels = IntArray(MATRIX * MATRIX)
+            private val pixels = IntArray(size * size)
+            private val barCount = (size + 1) / 2
+            private val local = FloatArray(barCount)
             override fun render(energy: Float, bars: FloatArray) {
                 pixels.fill(0)
-                // 12 barres de 2 px séparées d'1 px, centrées sur 25 colonnes ; hauteur sur 25 lignes
-                for (b in 0 until MATRIX_BARS) {
-                    val h = (bars[b] * MATRIX).roundToInt().coerceIn(0, MATRIX)
-                    for (dx in 0..1) {
-                        val x = 1 + b * 2 + dx
-                        if (x >= MATRIX) continue
-                        for (y in 0 until h) {
-                            val row = MATRIX - 1 - y
-                            val bright = (MAX_BRIGHTNESS * (0.35f + 0.65f * y / MATRIX)).toInt()
-                            pixels[row * MATRIX + x] = bright
-                        }
+                // barres d'1 px séparées d'1 px, de bas en haut
+                AudioAnalyzer.resample(bars, barCount, local)
+                for (b in 0 until barCount) {
+                    val x = b * 2
+                    if (x >= size) continue
+                    val h = (local[b] * size).roundToInt().coerceIn(0, size)
+                    for (y in 0 until h) {
+                        val row = size - 1 - y
+                        pixels[row * size + x] = (MAX_BRIGHTNESS * (0.35f + 0.65f * y / size)).toInt()
                     }
                 }
                 setFrame.invoke(manager, pixels)
+            }
+            override fun test() {
+                setFrame.invoke(manager, IntArray(size * size) { MAX_BRIGHTNESS })
             }
             override fun close() {
                 runCatching { cls.method("closeAppMatrix")?.invoke(manager) }
@@ -178,24 +218,24 @@ class GlyphController(
         }
     }
 
-    private suspend fun connectClassic(device: String?): Backend? {
+    private suspend fun connectClassic(device: String, code: String): Backend? {
         val cls = runCatching { Class.forName(KETCHUM + "GlyphManager") }.getOrNull() ?: return null
         val cbIface = runCatching { Class.forName(KETCHUM + "GlyphManager\$Callback") }.getOrNull() ?: return null
         val manager = cls.method("getInstance", Context::class.java)?.invoke(null, context) ?: return null
         val connected = MutableStateFlow(false)
         val init = cls.method("init", cbIface) ?: return null
         init.invoke(manager, callback(cbIface) { connected.value = true })
-        if (!awaitConnected(connected)) return null
-        if (device != null) cls.method("register", String::class.java)?.invoke(manager, device)
-        else cls.method("register")?.invoke(manager)
+        if (!awaitConnected(connected)) { _status.value = "Service Glyph injoignable"; return null }
+        val ok = cls.method("register", String::class.java)?.invoke(manager, device) as? Boolean
+        if (ok == false) { _status.value = "Glyph refusé (mode debug activé ? clé)"; return null }
         cls.method("openSession")?.invoke(manager)
         val builderGetter = cls.method("getGlyphFrameBuilder") ?: return null
         val frameCls = runCatching { Class.forName(KETCHUM + "GlyphFrame") }.getOrNull() ?: return null
         val toggle = cls.method("toggle", frameCls) ?: return null
         val turnOff = cls.method("turnOff")
-        val channels = CHANNELS[device?.filter { it.isDigit() }] ?: 10
+        val channels = CHANNELS[code] ?: 6
         return object : Backend {
-            override val name = "Glyph ($channels canaux)"
+            override val name = "Glyph $code ($channels canaux)"
             override val frameDelayMs = 70L
             private var lastLit = -1
             override fun render(energy: Float, bars: FloatArray) {
@@ -208,6 +248,10 @@ class GlyphController(
                 for (c in 0 until lit) builder = buildChannel.invoke(builder, c)
                 val frame = builder.javaClass.getMethod("build").invoke(builder)
                 toggle.invoke(manager, frame)
+            }
+            override fun test() {
+                lastLit = -1
+                render(1f, FloatArray(0))
             }
             override fun close() {
                 runCatching { turnOff?.invoke(manager) }
@@ -222,9 +266,9 @@ class GlyphController(
         const val KETCHUM = "com.nothing.ketchum."
         const val MATRIX = 25
         const val MATRIX_BARS = 12
-        const val MAX_BRIGHTNESS = 2047
+        const val MAX_BRIGHTNESS = 4095
         /** Nombre de canaux adressables connus par appareil (codes du SDK). */
-        val CHANNELS = mapOf("20111" to 15, "22111" to 33, "23111" to 26, "23113" to 26, "24111" to 36)
+        val CHANNELS = mapOf("20111" to 15, "22111" to 33, "23111" to 26, "23113" to 26, "24111" to 36, "25111" to 6, "25131" to 4)
     }
 }
 

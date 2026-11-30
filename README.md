@@ -12,7 +12,8 @@ Lecteur de musique Android au style **pixel art**, optimisé pour le Nothing Pho
 - **Visualiseur « barres 8-bit »** : FFT calculée directement sur le flux audio décodé (aucune permission micro), chapeaux de crête avec gravité, flash sur les basses, reflet, scanlines CRT, synchro réglable.
 - **Égaliseur** : préréglages (Plat, Bass boost, Rock, Pop, Jazz, Classique, Électro, Hip-hop, Voix, Acoustique, Chiptune), réglage manuel par bande, renfort des basses.
 - **Thèmes** : Nothing (noir/blanc/rouge), Game Boy, NES, PICO-8. Pochettes pixelisées, ou recolorées dans la palette du thème.
-- **Glyph Interface** (expérimental) : les LED Glyph réagissent à la musique (mini-égaliseur sur Glyph Matrix, jauge d'intensité sur les Glyph classiques).
+- **Téléchargement YouTube** (yt-dlp + ffmpeg via youtubedl-android) : recherche, lien vidéo ou playlist, partage depuis l'app YouTube, conversion MP3, tags + pochette, classement Artiste/Album (ou Style/Artiste/Album), dossier cible configurable, égalisation du volume (loudnorm, -14 LUFS par défaut).
+- **Glyph Interface** (expérimental, Phone (4a) Pro : matrice 13×13) : les LED Glyph réagissent à la musique (mini-égaliseur sur Glyph Matrix, jauge d'intensité sur les Glyph classiques).
 
 ## Installer sur le téléphone
 

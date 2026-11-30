@@ -12,8 +12,10 @@ android {
         applicationId = "com.orphee.player"
         minSdk = 33
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        // Nothing Phone = arm64 ; évite d'embarquer Python/ffmpeg pour 4 architectures
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
@@ -54,6 +56,8 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // youtubedl-android exécute Python/ffmpeg depuis les bibliothèques natives extraites
+        jniLibs.useLegacyPackaging = true
     }
 }
 
@@ -78,6 +82,12 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")
+
+    // Téléchargement YouTube : yt-dlp + ffmpeg embarqués
+    val ytdl = "0.18.1"
+    implementation("io.github.junkfood02.youtubedl-android:library:$ytdl")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$ytdl")
+    implementation("androidx.documentfile:documentfile:1.0.1")
 
     val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")

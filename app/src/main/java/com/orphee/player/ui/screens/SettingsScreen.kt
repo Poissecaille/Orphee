@@ -49,7 +49,7 @@ import com.orphee.player.ui.theme.PixelType
 import kotlinx.coroutines.launch
 
 /** Convertit un dossier choisi via le sélecteur système en volume MediaStore + chemin relatif. */
-private fun treeToFolder(uri: Uri): MusicFolder? {
+internal fun treeToFolder(uri: Uri): MusicFolder? {
     val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
     val i = docId.indexOf(':')
     if (i < 0) return null
@@ -141,7 +141,11 @@ fun SettingsScreen(nav: Nav) {
 
             SectionTitle("Glyph Interface (Nothing)", Modifier.padding(top = 16.dp))
             ToggleRow("Glyph réactif", "Les LED suivent la musique", s.glyphEnabled) { v -> scope.launch { c.settings.setGlyph(v) } }
-            Text("État : $glyphStatus", style = PixelType.body, color = p.textDim)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PixelTextButton("Tester", { c.glyph.test() }, icon = PixelIcons.Glyph)
+                Spacer(Modifier.width(12.dp))
+                Text("État : $glyphStatus", style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.weight(1f))
+            }
             Text(
                 "Avant la publication officielle de l'app, Nothing exige le mode debug Glyph :\n" +
                     "adb shell settings put global nt_glyph_interface_debug_enable 1\n(valable 48 h)",

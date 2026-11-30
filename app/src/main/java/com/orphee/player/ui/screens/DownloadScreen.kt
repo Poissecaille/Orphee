@@ -1,0 +1,393 @@
+package com.orphee.player.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.orphee.player.data.DlLayout
+import com.orphee.player.data.formatDuration
+import com.orphee.player.download.DownloadJob
+import com.orphee.player.download.EngineState
+import com.orphee.player.download.JobStatus
+import com.orphee.player.download.SearchOutcome
+import com.orphee.player.download.SearchResult
+import com.orphee.player.download.TrackMeta
+import com.orphee.player.ui.LocalContainer
+import com.orphee.player.ui.Nav
+import com.orphee.player.ui.components.OneLine
+import com.orphee.player.ui.components.PixelIcon
+import com.orphee.player.ui.components.PixelIconButton
+import com.orphee.player.ui.components.PixelIcons
+import com.orphee.player.ui.components.PixelTextButton
+import com.orphee.player.ui.components.SectionTitle
+import com.orphee.player.ui.components.pixelBox
+import com.orphee.player.ui.theme.LocalPalette
+import com.orphee.player.ui.theme.PixelType
+import kotlinx.coroutines.launch
+
+private enum class DlTab { SEARCH, QUEUE, OPTIONS }
+
+@Composable
+fun DownloadScreen(nav: Nav) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    val dl = c.downloader
+    val engine by dl.engine.collectAsStateWithLifecycle()
+    val jobs by dl.jobs.collectAsStateWithLifecycle()
+    val shared by dl.sharedUrl.collectAsStateWithLifecycle()
+    val settings by c.settings.settings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+
+    var tab by rememberSaveable { mutableStateOf(DlTab.SEARCH) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<SearchOutcome?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    // résultat en cours d'édition des métadonnées
+    var editing by remember { mutableStateOf<Pair<SearchResult, TrackMeta?>?>(null) }
+
+    LaunchedEffect(Unit) { dl.ensureReady() }
+
+    fun runSearch() {
+        if (query.isBlank()) return
+        searching = true; error = null; outcome = null
+        scope.launch {
+            dl.search(query).fold(
+                onSuccess = { outcome = it },
+                onFailure = { error = it.message?.lines()?.lastOrNull { l -> l.isNotBlank() } ?: "Erreur" },
+            )
+            searching = false
+        }
+    }
+
+    fun pick(r: SearchResult) {
+        val playlist = outcome?.playlistTitle
+        if (!settings.dlAskMetadata) {
+            dl.enqueue(r.url, r.title, null, playlist)
+            return
+        }
+        editing = r to null
+        scope.launch {
+            val meta = dl.guess(r.url, playlist).getOrNull()
+                ?: TrackMeta(r.title, r.channel.ifBlank { "Artiste inconnu" }, playlist ?: "Singles", "Sans genre")
+            if (editing?.first == r) editing = r to meta
+        }
+    }
+
+    LaunchedEffect(shared) {
+        shared?.let { query = it; dl.sharedUrl.value = null; tab = DlTab.SEARCH; runSearch() }
+    }
+
+    Column(Modifier.fillMaxSize().background(p.background)) {
+        ScreenHeader("Télécharger", nav::back)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PixelTextButton("Chercher", { tab = DlTab.SEARCH }, selected = tab == DlTab.SEARCH, icon = PixelIcons.Search)
+            val active = jobs.count { !it.finished }
+            PixelTextButton(if (active > 0) "File ($active)" else "File", { tab = DlTab.QUEUE }, selected = tab == DlTab.QUEUE, icon = PixelIcons.Queue)
+            PixelTextButton("Options", { tab = DlTab.OPTIONS }, selected = tab == DlTab.OPTIONS, icon = PixelIcons.Settings)
+        }
+        EngineLine(engine)
+
+        when (tab) {
+            DlTab.SEARCH -> Column(Modifier.fillMaxSize()) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = PixelType.body.copy(color = p.text),
+                        placeholder = { Text("Recherche ou lien YouTube", style = PixelType.body, color = p.textDim) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                        modifier = Modifier.weight(1f).pixelBox(p.textDim, p.surface).padding(2.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = p.surface, unfocusedContainerColor = p.surface,
+                            focusedIndicatorColor = p.surface, unfocusedIndicatorColor = p.surface, cursorColor = p.accent,
+                        ),
+                    )
+                    PixelIconButton(PixelIcons.Search, ::runSearch, size = 20.dp, enabled = !searching)
+                }
+                when {
+                    searching -> EmptyState("Recherche…", PixelIcons.Refresh)
+                    error != null -> Column(Modifier.padding(16.dp)) {
+                        Text("Erreur : $error", style = PixelType.body, color = p.accent)
+                        Spacer(Modifier.height(8.dp))
+                        PixelTextButton("Mettre à jour yt-dlp", { dl.updateEngine() }, icon = PixelIcons.Refresh)
+                    }
+                    outcome == null -> Text(
+                        "Tape une recherche, colle un lien (vidéo ou playlist), ou partage une vidéo depuis l'app YouTube vers Orphée.\n\n" +
+                            "Ne télécharge que des contenus que tu as le droit de copier.",
+                        style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(16.dp),
+                    )
+                    else -> {
+                        val o = outcome!!
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            if (o.playlistTitle != null) item {
+                                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        OneLine(o.playlistTitle, PixelType.title, p.text)
+                                        Text("${o.results.size} titres · album = nom de la playlist", style = PixelType.bodySmall, color = p.textDim)
+                                    }
+                                    PixelTextButton("Tout", {
+                                        o.results.forEach { r -> dl.enqueue(r.url, r.title, null, o.playlistTitle) }
+                                        tab = DlTab.QUEUE
+                                    }, icon = PixelIcons.Download)
+                                }
+                            }
+                            items(o.results, key = { it.url }) { r ->
+                                val queued = jobs.any { it.url == r.url && it.status != JobStatus.CANCELED && it.status != JobStatus.ERROR }
+                                Row(
+                                    Modifier.fillMaxWidth().clickable(enabled = !queued) { pick(r) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PixelIcon(PixelIcons.Note, size = 18.dp, tint = p.accent)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        OneLine(r.title, PixelType.body, p.text)
+                                        OneLine(
+                                            listOf(r.channel, if (r.durationSec > 0) formatDuration(r.durationSec * 1000L) else "")
+                                                .filter { it.isNotBlank() }.joinToString(" · "),
+                                            PixelType.bodySmall, p.textDim,
+                                        )
+                                    }
+                                    PixelIcon(if (queued) PixelIcons.Check else PixelIcons.Download, size = 18.dp, tint = if (queued) p.accent else p.text)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            DlTab.QUEUE -> QueueTab(jobs)
+            DlTab.OPTIONS -> OptionsTab()
+        }
+    }
+
+    editing?.let { (r, meta) ->
+        MetaDialog(r, meta, onDismiss = { editing = null }) { m ->
+            dl.enqueue(r.url, r.title, m)
+            editing = null
+        }
+    }
+}
+
+@Composable
+private fun EngineLine(engine: EngineState) {
+    val p = LocalPalette.current
+    val text = when (engine) {
+        EngineState.Idle, EngineState.Initializing -> "Démarrage du moteur yt-dlp…"
+        is EngineState.Ready -> "yt-dlp ${engine.version ?: ""} prêt"
+        is EngineState.Failed -> "Moteur en erreur : ${engine.message}"
+    }
+    Text(text, style = PixelType.small, color = if (engine is EngineState.Failed) p.accent else p.textDim,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+}
+
+@Composable
+private fun QueueTab(jobs: List<DownloadJob>) {
+    val dl = LocalContainer.current.downloader
+    val p = LocalPalette.current
+    if (jobs.isEmpty()) { EmptyState("Aucun téléchargement.", PixelIcons.Download); return }
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (jobs.any { it.finished }) item {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                PixelTextButton("Effacer les terminés", { dl.clearFinished() }, icon = PixelIcons.Close)
+            }
+        }
+        items(jobs, key = { it.id }) { j ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        OneLine(j.meta?.title ?: j.displayTitle, PixelType.body, p.text)
+                        OneLine(
+                            j.meta?.let { "${it.artist} · ${it.album} · ${it.genre}" } ?: "Métadonnées auto",
+                            PixelType.bodySmall, p.textDim,
+                        )
+                    }
+                    when {
+                        j.status == JobStatus.ERROR || j.status == JobStatus.CANCELED ->
+                            PixelIconButton(PixelIcons.Refresh, { dl.retry(j.id) }, size = 14.dp)
+                        !j.finished -> PixelIconButton(PixelIcons.Close, { dl.cancel(j.id) }, size = 12.dp, tint = p.textDim)
+                        else -> PixelIcon(PixelIcons.Check, size = 16.dp, tint = p.accent)
+                    }
+                }
+                val label = when (j.status) {
+                    JobStatus.DOWNLOADING -> "${j.status.label} ${(j.progress * 100).toInt()}%"
+                    else -> j.status.label
+                }
+                Text(label + (j.message?.let { " — $it" } ?: ""), style = PixelType.bodySmall,
+                    color = if (j.status == JobStatus.ERROR) p.accent else p.textDim)
+                if (!j.finished && j.status != JobStatus.QUEUED) {
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(p.surfaceHigh)) {
+                        Box(Modifier.fillMaxWidth(if (j.status == JobStatus.DOWNLOADING) j.progress else 1f).height(4.dp).background(p.accent))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OptionsTab() {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    val s by c.settings.settings.collectAsStateWithLifecycle()
+    val updating by c.downloader.updating.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            scope.launch {
+                c.settings.setDlFolder(uri.toString())
+                // le dossier cible est ajouté à la bibliothèque
+                treeToFolder(uri)?.let { f -> if (!s.scanAll && s.folders.none { f.relativePath.startsWith(it.relativePath) && f.volume == it.volume }) c.settings.addFolder(f) }
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        SectionTitle("Dossier cible")
+        Text(
+            s.dlFolderUri?.let { folderLabel(Uri.parse(it)) } ?: "Interne / Music/Orphee (par défaut)",
+            style = PixelType.body, color = p.text,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PixelTextButton("Choisir", { picker.launch(null) }, icon = PixelIcons.Folder)
+            if (s.dlFolderUri != null) PixelTextButton("Par défaut", { scope.launch { c.settings.setDlFolder(null) } })
+        }
+
+        SectionTitle("Classement automatique", Modifier.padding(top = 14.dp))
+        Choices(DlLayout.entries.toList(), s.dlLayout, { it.label }) { v -> scope.launch { c.settings.setDlLayout(v) } }
+        Text("Les tags MP3 (titre, artiste, album, style, année, pochette) sont écrits dans tous les cas : la bibliothèque classe aussi par album, artiste et style.",
+            style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
+
+        SectionTitle("Égalisation du volume", Modifier.padding(top = 14.dp))
+        Choices(listOf(-14, -16, -11, 0), s.dlLoudness, {
+            when (it) { -14 -> "-14 LUFS (standard)"; -16 -> "-16 (doux)"; -11 -> "-11 (fort)"; else -> "Désactivée" }
+        }) { v -> scope.launch { c.settings.setDlLoudness(v) } }
+        Text("Chaque MP3 est normalisé (EBU R128, filtre loudnorm de ffmpeg) à l'enregistrement : tous les titres sonnent au même niveau.",
+            style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
+
+        SectionTitle("Métadonnées", Modifier.padding(top = 14.dp))
+        ToggleRow("Vérifier avant de télécharger", "Corrige titre / artiste / album / style", s.dlAskMetadata) { v ->
+            scope.launch { c.settings.setDlAsk(v) }
+        }
+
+        SectionTitle("Moteur", Modifier.padding(top = 14.dp))
+        PixelTextButton(if (updating) "Mise à jour…" else "Mettre à jour yt-dlp", { c.downloader.updateEngine() }, icon = PixelIcons.Refresh)
+        Text("À faire si les téléchargements échouent : YouTube change régulièrement.",
+            style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(40.dp))
+    }
+}
+
+private fun folderLabel(uri: Uri): String {
+    val f = treeToFolder(uri) ?: return uri.toString()
+    return f.label.ifEmpty { "Racine" }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MetaDialog(result: SearchResult, initial: TrackMeta?, onDismiss: () -> Unit, onConfirm: (TrackMeta) -> Unit) {
+    val p = LocalPalette.current
+    val library by LocalContainer.current.music.library.collectAsStateWithLifecycle()
+    var title by remember(initial) { mutableStateOf(initial?.title.orEmpty()) }
+    var artist by remember(initial) { mutableStateOf(initial?.artist.orEmpty()) }
+    var album by remember(initial) { mutableStateOf(initial?.album.orEmpty()) }
+    var genre by remember(initial) { mutableStateOf(initial?.genre.orEmpty()) }
+    var year by remember(initial) { mutableStateOf(initial?.year?.toString().orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = { Text("TÉLÉCHARGER", style = PixelType.title, color = p.text) },
+        text = {
+            if (initial == null) {
+                Column {
+                    OneLine(result.title, PixelType.body, p.text)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Analyse des métadonnées…", style = PixelType.body, color = p.textDim)
+                }
+            } else {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Field("Titre", title) { title = it }
+                    Field("Artiste", artist) { artist = it }
+                    Field("Album", album) { album = it }
+                    Field("Style", genre) { genre = it }
+                    val suggestions = library.genres.sortedByDescending { it.tracks.size }.map { it.name }
+                        .filter { it != "Sans genre" }.take(8)
+                    if (suggestions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        suggestions.forEach { g -> PixelTextButton(g, { genre = g }, selected = g == genre) }
+                    }
+                    Field("Année", year) { year = it.filter(Char::isDigit).take(4) }
+                }
+            }
+        },
+        confirmButton = {
+            PixelTextButton("Télécharger", {
+                if (initial != null) onConfirm(initial.copy(
+                    title = title.trim().ifBlank { initial.title },
+                    artist = artist.trim().ifBlank { initial.artist },
+                    album = album.trim().ifBlank { "Singles" },
+                    genre = genre.trim().ifBlank { "Sans genre" },
+                    year = year.toIntOrNull(),
+                ))
+            }, icon = PixelIcons.Download)
+        },
+        dismissButton = { PixelTextButton("Annuler", onDismiss) },
+    )
+}
+
+@Composable
+private fun Field(label: String, value: String, onChange: (String) -> Unit) {
+    val p = LocalPalette.current
+    Column {
+        Text(label, style = PixelType.small, color = p.textDim)
+        PixelTextField(value, onChange, label)
+    }
+}
+

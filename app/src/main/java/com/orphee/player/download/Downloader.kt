@@ -1,0 +1,301 @@
+package com.orphee.player.download
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.orphee.player.data.MusicRepository
+import com.orphee.player.data.SettingsRepository
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class SearchResult(
+    val url: String,
+    val title: String,
+    val channel: String,
+    val durationSec: Int,
+)
+
+data class SearchOutcome(val results: List<SearchResult>, val playlistTitle: String?)
+
+enum class JobStatus(val label: String) {
+    QUEUED("En attente"),
+    ANALYZING("Analyse"),
+    DOWNLOADING("Téléchargement"),
+    CONVERTING("Conversion + égalisation"),
+    SAVING("Enregistrement"),
+    DONE("Terminé"),
+    ERROR("Erreur"),
+    CANCELED("Annulé"),
+}
+
+data class DownloadJob(
+    val id: String,
+    val url: String,
+    val displayTitle: String,
+    /** Métadonnées validées ; null = à deviner pendant le traitement. */
+    val meta: TrackMeta?,
+    val albumOverride: String? = null,
+    val status: JobStatus = JobStatus.QUEUED,
+    val progress: Float = 0f,
+    val message: String? = null,
+) {
+    val finished get() = status == JobStatus.DONE || status == JobStatus.ERROR || status == JobStatus.CANCELED
+}
+
+sealed interface EngineState {
+    data object Idle : EngineState
+    data object Initializing : EngineState
+    data class Ready(val version: String?) : EngineState
+    data class Failed(val message: String) : EngineState
+}
+
+/**
+ * Téléchargement YouTube → MP3 via yt-dlp + ffmpeg (bibliothèque youtubedl-android),
+ * avec égalisation du volume (filtre loudnorm EBU R128) et rangement automatique.
+ */
+class Downloader(
+    private val context: Context,
+    private val settings: SettingsRepository,
+    private val music: MusicRepository,
+    private val scope: CoroutineScope,
+) {
+    private val _engine = MutableStateFlow<EngineState>(EngineState.Idle)
+    val engine: StateFlow<EngineState> = _engine.asStateFlow()
+    private val _updating = MutableStateFlow(false)
+    val updating: StateFlow<Boolean> = _updating.asStateFlow()
+
+    private val _jobs = MutableStateFlow<List<DownloadJob>>(emptyList())
+    val jobs: StateFlow<List<DownloadJob>> = _jobs.asStateFlow()
+
+    /** Lien partagé depuis une autre app (YouTube → Partager → Orphée). */
+    val sharedUrl = MutableStateFlow<String?>(null)
+
+    private val initLock = Mutex()
+    private val running = AtomicBoolean(false)
+    private val saver = TrackSaver(context)
+    private val workDir get() = File(context.cacheDir, "downloads").apply { mkdirs() }
+
+    // ---------------- Moteur ----------------
+
+    suspend fun ensureReady(): Boolean = initLock.withLock {
+        if (_engine.value is EngineState.Ready) return true
+        _engine.value = EngineState.Initializing
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                YoutubeDL.getInstance().init(context)
+                FFmpeg.getInstance().init(context)
+                YoutubeDL.getInstance().versionName(context)
+            }.fold(
+                onSuccess = { v -> _engine.value = EngineState.Ready(v); true },
+                onFailure = { e ->
+                    Log.e(TAG, "init", e)
+                    _engine.value = EngineState.Failed(e.message ?: e.javaClass.simpleName)
+                    false
+                },
+            )
+        }
+    }
+
+    /** Met à jour yt-dlp (YouTube change souvent : à faire en cas d'erreur). */
+    fun updateEngine() {
+        if (_updating.value) return
+        scope.launch {
+            _updating.value = true
+            if (ensureReady()) {
+                withContext(Dispatchers.IO) {
+                    runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE) }
+                        .onFailure { Log.w(TAG, "update", it) }
+                    _engine.value = EngineState.Ready(runCatching { YoutubeDL.getInstance().versionName(context) }.getOrNull())
+                }
+            }
+            _updating.value = false
+        }
+    }
+
+    // ---------------- Recherche ----------------
+
+    private fun isUrl(q: String) = q.startsWith("http://") || q.startsWith("https://") || q.contains("youtu.be/") || q.contains("youtube.com/")
+
+    suspend fun search(query: String): Result<SearchOutcome> {
+        if (!ensureReady()) return Result.failure(IllegalStateException("Moteur indisponible"))
+        val q = query.trim()
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val target = if (isUrl(q)) q else "ytsearch25:$q"
+                val req = YoutubeDLRequest(target)
+                    .addOption("--flat-playlist")
+                    .addOption("-J")
+                    .addOption("--no-warnings")
+                val json = JSONObject(YoutubeDL.getInstance().execute(req).out)
+                val entries = json.optJSONArray("entries")
+                if (entries == null) {
+                    SearchOutcome(listOf(json.toResult(q)), null)
+                } else {
+                    val list = (0 until entries.length()).mapNotNull { i -> entries.optJSONObject(i)?.toResult(null) }
+                    SearchOutcome(list, if (isUrl(q)) json.optString("title").takeIf { it.isNotBlank() } else null)
+                }
+            }
+        }
+    }
+
+    private fun JSONObject.toResult(fallbackUrl: String?): SearchResult {
+        val id = optString("id")
+        val url = optString("webpage_url").ifBlank { optString("url") }.ifBlank { fallbackUrl ?: "https://www.youtube.com/watch?v=$id" }
+            .let { if (it.startsWith("http")) it else "https://www.youtube.com/watch?v=$id" }
+        return SearchResult(
+            url = url,
+            title = optString("title").ifBlank { id },
+            channel = optString("channel").ifBlank { optString("uploader") },
+            durationSec = optDouble("duration", 0.0).toInt(),
+        )
+    }
+
+    /** Récupère les infos complètes d'une vidéo et devine ses métadonnées. */
+    suspend fun guess(url: String, playlistTitle: String? = null): Result<TrackMeta> {
+        if (!ensureReady()) return Result.failure(IllegalStateException("Moteur indisponible"))
+        return withContext(Dispatchers.IO) {
+            runCatching { MetadataGuesser.guess(fetchInfo(url), playlistTitle, music.library.value) }
+        }
+    }
+
+    private fun fetchInfo(url: String): JSONObject {
+        val req = YoutubeDLRequest(url).addOption("-J").addOption("--no-playlist").addOption("--no-warnings")
+        return JSONObject(YoutubeDL.getInstance().execute(req).out)
+    }
+
+    // ---------------- File de téléchargement ----------------
+
+    fun enqueue(url: String, title: String, meta: TrackMeta?, albumOverride: String? = null) {
+        val job = DownloadJob(UUID.randomUUID().toString(), url, title, meta, albumOverride)
+        _jobs.update { it + job }
+        startService()
+    }
+
+    fun cancel(id: String) {
+        val job = _jobs.value.firstOrNull { it.id == id } ?: return
+        if (job.status == JobStatus.QUEUED) update(id) { it.copy(status = JobStatus.CANCELED) }
+        else if (!job.finished) runCatching { YoutubeDL.getInstance().destroyProcessById(id) }
+    }
+
+    fun retry(id: String) {
+        update(id) { it.copy(status = JobStatus.QUEUED, progress = 0f, message = null) }
+        startService()
+    }
+
+    fun clearFinished() = _jobs.update { list -> list.filterNot { it.finished } }
+
+    private fun update(id: String, f: (DownloadJob) -> DownloadJob) =
+        _jobs.update { list -> list.map { if (it.id == id) f(it) else it } }
+
+    private fun startService() {
+        ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
+    }
+
+    /** Traite la file séquentiellement (appelé par DownloadService). */
+    suspend fun runQueue(onProgress: (DownloadJob?, Int) -> Unit) {
+        if (!running.compareAndSet(false, true)) return
+        try {
+            if (!ensureReady()) {
+                _jobs.update { l -> l.map { if (it.status == JobStatus.QUEUED) it.copy(status = JobStatus.ERROR, message = "Moteur indisponible") else it } }
+                return
+            }
+            while (true) {
+                val next = _jobs.value.firstOrNull { it.status == JobStatus.QUEUED } ?: break
+                onProgress(next, _jobs.value.count { it.status == JobStatus.QUEUED })
+                process(next) { onProgress(_jobs.value.firstOrNull { it.id == next.id }, _jobs.value.count { it.status == JobStatus.QUEUED }) }
+            }
+        } finally {
+            running.set(false)
+            onProgress(null, 0)
+            music.reload()
+        }
+    }
+
+    private suspend fun process(job: DownloadJob, tick: () -> Unit) = withContext(Dispatchers.IO) {
+        val s = settings.settings.value
+        val out = File(workDir, job.id)
+        try {
+            val meta: TrackMeta = job.meta ?: run {
+                update(job.id) { it.copy(status = JobStatus.ANALYZING) }; tick()
+                val guessed = MetadataGuesser.guess(fetchInfo(job.url), job.albumOverride, music.library.value)
+                update(job.id) { it.copy(meta = guessed) }
+                guessed
+            }
+            update(job.id) { it.copy(status = JobStatus.DOWNLOADING, progress = 0f) }; tick()
+
+            val ff = buildList {
+                if (s.dlLoudness != 0) add("-af loudnorm=I=${s.dlLoudness}:TP=-1.5:LRA=11")
+                add("-ar 44100")
+                add("-id3v2_version 3")
+                add(metaArg("title", meta.title))
+                add(metaArg("artist", meta.artist))
+                add(metaArg("album_artist", meta.artist))
+                add(metaArg("album", meta.album))
+                add(metaArg("genre", meta.genre))
+                meta.year?.let { add(metaArg("date", it.toString())) }
+                meta.trackNumber?.let { add(metaArg("track", it.toString())) }
+            }.joinToString(" ")
+
+            val req = YoutubeDLRequest(job.url)
+                .addOption("--no-playlist")
+                .addOption("--no-warnings")
+                .addOption("-f", "bestaudio/best")
+                .addOption("-x")
+                .addOption("--audio-format", "mp3")
+                .addOption("--audio-quality", "0")
+                .addOption("--embed-thumbnail")
+                .addOption("--convert-thumbnails", "jpg")
+                .addOption("--postprocessor-args", "ThumbnailsConvertor+ffmpeg_o:-vf crop=ih:ih")
+                .addOption("--postprocessor-args", "ExtractAudio:$ff")
+                .addOption("--no-mtime")
+                .addOption("-o", File(out, "track.%(ext)s").absolutePath)
+
+            YoutubeDL.getInstance().execute(req, job.id) { progress, _, line ->
+                when {
+                    line.contains("[ExtractAudio]") || line.contains("[EmbedThumbnail]") ->
+                        update(job.id) { it.copy(status = JobStatus.CONVERTING, progress = 1f) }
+                    progress > 0f -> update(job.id) { it.copy(progress = (progress / 100f).coerceIn(0f, 1f)) }
+                }
+                tick()
+            }
+
+            val mp3 = out.listFiles()?.firstOrNull { it.extension.equals("mp3", true) }
+                ?: error("Fichier MP3 introuvable après conversion")
+            update(job.id) { it.copy(status = JobStatus.SAVING) }; tick()
+            val where = saver.save(mp3, meta, s.dlLayout, s.dlFolderUri)
+            update(job.id) { it.copy(status = JobStatus.DONE, progress = 1f, message = where) }
+        } catch (e: YoutubeDL.CanceledException) {
+            update(job.id) { it.copy(status = JobStatus.CANCELED, message = null) }
+        } catch (e: Exception) {
+            Log.e(TAG, "download", e)
+            val msg = (e.message ?: e.javaClass.simpleName).lines().lastOrNull { it.contains("ERROR") } ?: e.message
+            update(job.id) { it.copy(status = JobStatus.ERROR, message = msg?.take(200)) }
+        } finally {
+            out.deleteRecursively()
+            tick()
+        }
+    }
+
+    /** Argument ffmpeg « -metadata clé=valeur », protégé pour le découpage façon shell de yt-dlp. */
+    private fun metaArg(key: String, value: String) = "-metadata " + shellQuote("$key=$value")
+
+    private fun shellQuote(s: String) = "'" + s.replace("'", "'\"'\"'") + "'"
+
+    private companion object { const val TAG = "OrpheeDL" }
+}

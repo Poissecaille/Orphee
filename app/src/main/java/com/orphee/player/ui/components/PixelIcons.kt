@@ -103,6 +103,12 @@ object PixelIcons {
     val Refresh = g(
         "..XXXX.X.", ".X....XX.", "X....XXX.", "X........", "X.......X", ".......X.", ".XXX..X..", "XX..XX...",
     )
+    val Download = g(
+        "...XXX...", "...XXX...", "...XXX...", "XXXXXXXXX", ".XXXXXXX.", "..XXXXX..", "...XXX...", "....X....", ".........", "XXXXXXXXX",
+    )
+    val Check = g(
+        "........X", ".......XX", "......XX.", "X....XX..", "XX..XX...", ".XXXX....", "..XX.....",
+    )
     val Glyph = g(
         "..X.X.X..", ".X.....X.", "X..X.X..X", "...XXX...", "X..X.X..X", ".X.....X.", "..X.X.X..",
     )

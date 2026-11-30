@@ -1,6 +1,7 @@
 package com.orphee.player
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
         container.music.reload()
         container.player.connect()
         if (!permissionGranted) requestPermissions()
+        handleShare(intent)
 
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
@@ -49,6 +51,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    /** Lien reçu via « Partager » : ouvre le téléchargeur prérempli. */
+    private fun handleShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        val url = Regex("https?://\\S+").find(text)?.value ?: return
+        container.downloader.sharedUrl.value = url
     }
 
     override fun onStart() {

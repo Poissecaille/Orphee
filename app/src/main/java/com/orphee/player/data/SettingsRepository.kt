@@ -38,6 +38,14 @@ data class MusicFolder(val volume: String, val relativePath: String) {
 
 enum class ArtStyle { PIXEL, PALETTE }
 
+/** Classement des fichiers téléchargés dans le dossier cible. */
+enum class DlLayout(val label: String) {
+    ARTIST_ALBUM("Artiste / Album"),
+    GENRE_ARTIST_ALBUM("Style / Artiste / Album"),
+    ARTIST("Artiste"),
+    FLAT("Aucun"),
+}
+
 data class AppSettings(
     val folders: List<MusicFolder> = listOf(MusicFolder.DEFAULT),
     val scanAll: Boolean = false,
@@ -54,6 +62,12 @@ data class AppSettings(
     val eqPreset: String = "Plat",
     val eqCustomLevels: List<Int> = emptyList(),
     val bassBoost: Int = 0,
+    /** Dossier cible des téléchargements (arbre SAF), null = Music/Orphee. */
+    val dlFolderUri: String? = null,
+    val dlLayout: DlLayout = DlLayout.ARTIST_ALBUM,
+    /** Cible d'égalisation en LUFS (0 = désactivé). */
+    val dlLoudness: Int = -14,
+    val dlAskMetadata: Boolean = true,
 )
 
 data class ResumeState(val queueIds: List<Long>, val index: Int, val positionMs: Long)
@@ -76,6 +90,10 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val eqPreset = stringPreferencesKey("eq_preset")
         val eqLevels = stringPreferencesKey("eq_levels")
         val bassBoost = intPreferencesKey("bass_boost")
+        val dlFolder = stringPreferencesKey("dl_folder")
+        val dlLayout = stringPreferencesKey("dl_layout")
+        val dlLoudness = intPreferencesKey("dl_loudness")
+        val dlAsk = booleanPreferencesKey("dl_ask")
         val resumeQueue = stringPreferencesKey("resume_queue")
         val resumeIndex = intPreferencesKey("resume_index")
         val resumePos = longPreferencesKey("resume_pos")
@@ -106,6 +124,10 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             eqPreset = this[Keys.eqPreset] ?: d.eqPreset,
             eqCustomLevels = this[Keys.eqLevels]?.split(',')?.mapNotNull { it.toIntOrNull() } ?: d.eqCustomLevels,
             bassBoost = this[Keys.bassBoost] ?: d.bassBoost,
+            dlFolderUri = this[Keys.dlFolder] ?: d.dlFolderUri,
+            dlLayout = this[Keys.dlLayout]?.let { runCatching { DlLayout.valueOf(it) }.getOrNull() } ?: d.dlLayout,
+            dlLoudness = this[Keys.dlLoudness] ?: d.dlLoudness,
+            dlAskMetadata = this[Keys.dlAsk] ?: d.dlAskMetadata,
         )
     }
 
@@ -133,6 +155,11 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         it[Keys.eqLevels] = levels.joinToString(",")
     }
     suspend fun setBassBoost(v: Int) = edit { it[Keys.bassBoost] = v }
+
+    suspend fun setDlFolder(uri: String?) = edit { if (uri == null) it.remove(Keys.dlFolder) else it[Keys.dlFolder] = uri }
+    suspend fun setDlLayout(v: DlLayout) = edit { it[Keys.dlLayout] = v.name }
+    suspend fun setDlLoudness(v: Int) = edit { it[Keys.dlLoudness] = v }
+    suspend fun setDlAsk(v: Boolean) = edit { it[Keys.dlAsk] = v }
 
     suspend fun saveResume(state: ResumeState) = edit {
         it[Keys.resumeQueue] = state.queueIds.joinToString(",")

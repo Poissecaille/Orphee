@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.orphee.player.ui.screens.CollectionKind
 import com.orphee.player.ui.screens.CollectionScreen
+import com.orphee.player.ui.screens.DownloadScreen
 import com.orphee.player.ui.screens.EqualizerScreen
 import com.orphee.player.ui.screens.LibraryScreen
 import com.orphee.player.ui.screens.MiniPlayer
@@ -40,6 +42,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val EQUALIZER = "equalizer"
     const val SEARCH = "search"
+    const val DOWNLOAD = "download"
     fun collection(kind: CollectionKind, key: String) = "collection/${kind.name}/${Uri.encode(key)}"
 }
 
@@ -61,6 +64,8 @@ fun OrpheeRoot(permissionGranted: Boolean, onRequestPermission: () -> Unit) {
     val nav = Nav(controller)
     val entry by controller.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    val shared by LocalContainer.current.downloader.sharedUrl.collectAsStateWithLifecycle()
+    LaunchedEffect(shared) { if (shared != null && route != Routes.DOWNLOAD) nav.open(Routes.DOWNLOAD) }
 
     Box(Modifier.fillMaxSize().background(palette.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -86,6 +91,7 @@ fun OrpheeRoot(permissionGranted: Boolean, onRequestPermission: () -> Unit) {
                 composable(Routes.SETTINGS) { SettingsScreen(nav) }
                 composable(Routes.EQUALIZER) { EqualizerScreen(nav) }
                 composable(Routes.SEARCH) { SearchScreen(nav) }
+                composable(Routes.DOWNLOAD) { DownloadScreen(nav) }
             }
             if (route != Routes.PLAYER) {
                 val container = LocalContainer.current

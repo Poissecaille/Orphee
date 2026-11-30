@@ -77,6 +77,7 @@ fun LibraryScreen(nav: Nav) {
             Spacer(Modifier.width(6.dp))
             Box(Modifier.size(8.dp).background(p.accent))
             Spacer(Modifier.weight(1f))
+            PixelIconButton(PixelIcons.Download, { nav.open(Routes.DOWNLOAD) }, size = 20.dp)
             PixelIconButton(PixelIcons.Search, { nav.open(Routes.SEARCH) }, size = 20.dp)
             PixelIconButton(PixelIcons.Settings, { nav.open(Routes.SETTINGS) }, size = 20.dp)
         }
