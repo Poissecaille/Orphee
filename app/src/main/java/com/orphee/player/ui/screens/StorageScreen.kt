@@ -83,7 +83,7 @@ fun formatBytes(b: Long): String = when {
 
 /** Carte « Stockage » de la page d'accueil. */
 @Composable
-fun StorageCard(stats: StorageStats, onManage: () -> Unit) {
+fun StorageCard(stats: StorageStats) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().pixelBox(p.surfaceHigh, p.surface).padding(12.dp)) {
         Row {
@@ -142,8 +142,6 @@ fun StorageCard(stats: StorageStats, onManage: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text("Pas écoutés depuis 30 jours : ${stats.unheard.size} titres · ${formatBytes(stats.unheardBytes)}",
             style = PixelType.body, color = p.text)
-        Spacer(Modifier.height(6.dp))
-        PixelTextButton("Libérer de l'espace", onManage, icon = PixelIcons.Close)
     }
 }
 
@@ -155,77 +153,4 @@ private fun Legend(color: androidx.compose.ui.graphics.Color, label: String) {
         Spacer(Modifier.width(4.dp))
         Text(label, style = PixelType.small, color = p.textDim)
     }
-}
-
-/** Écran « Libérer de l'espace » : titres pas écoutés depuis 30 j, du plus lourd au plus léger. */
-@Composable
-fun StorageScreen(nav: Nav) {
-    val c = LocalContainer.current
-    val p = LocalPalette.current
-    val ctx = LocalContext.current
-    val library by c.music.library.collectAsStateWithLifecycle()
-    val events by c.history.events.collectAsStateWithLifecycle()
-    val stats = remember(library, events) { storageStats(library, events) }
-    var sel by remember { mutableStateOf(setOf<Long>()) }
-    var confirm by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<String?>(null) }
-    val selected = stats.unheard.filter { it.id in sel }
-
-    val deleter = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        result = if (r.resultCode == android.app.Activity.RESULT_OK) "${selected.size} fichier(s) supprimé(s)." else "Suppression annulée."
-        if (r.resultCode == android.app.Activity.RESULT_OK) { sel = emptySet(); c.music.reload() }
-    }
-
-    Column(Modifier.fillMaxSize().background(p.background)) {
-        ScreenHeader("Libérer de l'espace", nav::back)
-        Text("Titres pas écoutés depuis 30 jours, les plus lourds en premier. Coche ceux à supprimer du téléphone.",
-            style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${sel.size} sélectionné(s) · ${formatBytes(selected.sumOf { it.sizeBytes })}", style = PixelType.body, color = p.text,
-                modifier = Modifier.weight(1f))
-            PixelTextButton(if (sel.isEmpty()) "Tout" else "Aucun", {
-                sel = if (sel.isEmpty()) stats.unheard.map { it.id }.toSet() else emptySet()
-            })
-            PixelTextButton("Supprimer", { if (sel.isNotEmpty()) confirm = true }, selected = sel.isNotEmpty(), icon = PixelIcons.Close)
-        }
-        result?.let { Text(it, style = PixelType.bodySmall, color = p.accent, modifier = Modifier.padding(horizontal = 16.dp)) }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(stats.unheard, key = { it.id }) { t ->
-                val checked = t.id in sel
-                Row(
-                    Modifier.fillMaxWidth().clickable { sel = if (checked) sel - t.id else sel + t.id }
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SelectBox(checked)
-                    Spacer(Modifier.width(10.dp))
-                    AlbumArt(t, Modifier.size(40.dp), pixels = 16, border = false)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        OneLine(t.title, PixelType.body, p.text)
-                        OneLine(t.artist, PixelType.bodySmall, p.textDim)
-                    }
-                    Text(formatBytes(t.sizeBytes), style = PixelType.small, color = p.textDim)
-                }
-            }
-        }
-    }
-
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        containerColor = p.surface,
-        title = { Text("SUPPRIMER ${selected.size} FICHIER(S) ?", style = PixelType.title, color = p.accent) },
-        text = {
-            Text("${formatBytes(selected.sumOf { it.sizeBytes })} seront libérés. Les fichiers sont supprimés du téléphone " +
-                "(pas du Drive). Android va te demander une dernière confirmation.", style = PixelType.body, color = p.textDim)
-        },
-        confirmButton = {
-            PixelTextButton("Supprimer", {
-                confirm = false
-                val req = MediaStore.createDeleteRequest(ctx.contentResolver, selected.map { it.uri })
-                deleter.launch(IntentSenderRequest.Builder(req.intentSender).build())
-            }, icon = PixelIcons.Close)
-        },
-        dismissButton = { PixelTextButton("Annuler", { confirm = false }) },
-    )
 }

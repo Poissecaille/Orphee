@@ -36,7 +36,6 @@ import com.orphee.player.ui.screens.PermissionScreen
 import com.orphee.player.ui.screens.QueueScreen
 import com.orphee.player.ui.screens.SearchScreen
 import com.orphee.player.ui.screens.SettingsScreen
-import com.orphee.player.ui.screens.StorageScreen
 import com.orphee.player.ui.theme.LocalPalette
 
 object Routes {
@@ -51,7 +50,6 @@ object Routes {
     const val GLYPH = "glyph"
     const val HOME = "home"
     const val DRIVE = "drive"
-    const val STORAGE = "storage"
     fun collection(kind: CollectionKind, key: String) = "collection/${kind.name}/${Uri.encode(key)}"
 }
 
@@ -110,7 +108,6 @@ fun OrpheeRoot(permissionGranted: Boolean, onRequestPermission: () -> Unit) {
                 composable(Routes.GLYPH) { GlyphScreen(nav) }
                 composable(Routes.HOME) { HomeScreen(nav) }
                 composable(Routes.DRIVE) { DriveScreen(nav) }
-                composable(Routes.STORAGE) { StorageScreen(nav) }
             }
             if (route != Routes.PLAYER && route != Routes.DOWNLOAD) {
                 DownloadStrip(onOpen = { nav.open(Routes.DOWNLOAD) })

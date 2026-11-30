@@ -303,7 +303,7 @@ fun HomeScreen(nav: Nav) {
             val storage = remember(library, events) { storageStats(library, events) }
             Column(Modifier.padding(horizontal = 16.dp)) {
                 SectionTitle("Stockage", Modifier.padding(top = 12.dp))
-                StorageCard(storage) { nav.open(Routes.STORAGE) }
+                StorageCard(storage)
             }
         }
 
