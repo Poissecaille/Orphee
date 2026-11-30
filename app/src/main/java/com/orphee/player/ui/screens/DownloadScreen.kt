@@ -210,7 +210,7 @@ fun DownloadScreen(nav: Nav) {
                 }
             }
             DlTab.QUEUE -> QueueTab(jobs)
-            DlTab.OPTIONS -> OptionsTab()
+            DlTab.OPTIONS -> OptionsTab { nav.open(com.orphee.player.ui.Routes.DRIVE) }
         }
     }
 
@@ -289,7 +289,7 @@ private fun JobCard(j: DownloadJob) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OptionsTab() {
+private fun OptionsTab(navToDrive: () -> Unit) {
     val c = LocalContainer.current
     val p = LocalPalette.current
     val s by c.settings.settings.collectAsStateWithLifecycle()
@@ -337,6 +337,15 @@ private fun OptionsTab() {
         SectionTitle("Métadonnées", Modifier.padding(top = 14.dp))
         ToggleRow("Vérifier avant de télécharger", "Corrige titre / artiste / album / style", s.dlAskMetadata) { v ->
             scope.launch { c.settings.setDlAsk(v) }
+        }
+
+        SectionTitle("Google Drive", Modifier.padding(top = 14.dp))
+        Text(s.driveRootPath?.let { "Synchronisé vers Mon Drive$it" + if (s.driveAutoSync) " (auto)" else " (manuel)" }
+            ?: "Non configuré", style = PixelType.body, color = p.text)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PixelTextButton("Réglages Drive", { navToDrive() }, icon = PixelIcons.Settings)
+            if (s.driveRootId != null) PixelTextButton("Synchroniser", { c.drive.startSync() }, icon = PixelIcons.Refresh)
         }
 
         SectionTitle("Style musical", Modifier.padding(top = 14.dp))

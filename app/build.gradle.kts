@@ -12,8 +12,8 @@ android {
         applicationId = "com.orphee.player"
         minSdk = 33
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.9.0"
+        versionCode = 14
+        versionName = "0.10.0"
         // Nothing Phone = arm64 ; évite d'embarquer Python/ffmpeg pour 4 architectures
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -89,6 +89,10 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:$ytdl")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$ytdl")
     implementation("androidx.documentfile:documentfile:1.0.1")
+
+    // Google Drive : autorisation OAuth (Identity / AuthorizationClient), API REST appelée directement
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
     val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")

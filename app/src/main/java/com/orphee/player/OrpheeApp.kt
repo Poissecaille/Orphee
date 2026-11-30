@@ -10,6 +10,7 @@ import com.orphee.player.data.PlayHistory
 import com.orphee.player.data.PlaylistRepository
 import com.orphee.player.data.SettingsRepository
 import com.orphee.player.download.Downloader
+import com.orphee.player.drive.DriveSync
 import com.orphee.player.glyph.GlyphController
 import com.orphee.player.playback.PlayerConnection
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,7 @@ class AppContainer(app: Application) {
     val player = PlayerConnection(app, scope)
     val artLoader = ArtLoader(app)
     val downloader = Downloader(app, settings, music, playlists, scope)
+    val drive = DriveSync(app, settings, music, scope)
     val versionName: String = runCatching {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
     }.getOrNull().orEmpty()

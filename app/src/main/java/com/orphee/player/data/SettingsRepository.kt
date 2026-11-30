@@ -80,6 +80,13 @@ data class AppSettings(
     val dlCreatePlaylist: Boolean = true,
     /** Recherche du style en ligne (iTunes, Deezer) quand YouTube ne le donne pas. */
     val dlOnlineGenre: Boolean = true,
+    /** Google Drive : dossier racine (id + chemin affiché), compte, synchro auto. */
+    val driveRootId: String? = null,
+    val driveRootPath: String? = null,
+    val driveAccount: String? = null,
+    val driveAutoSync: Boolean = false,
+    val driveOnlyDownloads: Boolean = false,
+    val driveLastSync: Long = 0L,
     /** Canal de mise à jour de yt-dlp : "stable" ou "nightly". */
     val dlChannel: String = "stable",
     val dlAutoUpdate: Boolean = true,
@@ -118,6 +125,12 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val dlAsk = booleanPreferencesKey("dl_ask")
         val dlCreatePlaylist = booleanPreferencesKey("dl_create_playlist")
         val dlOnlineGenre = booleanPreferencesKey("dl_online_genre")
+        val driveRootId = stringPreferencesKey("drive_root_id")
+        val driveRootPath = stringPreferencesKey("drive_root_path")
+        val driveAccount = stringPreferencesKey("drive_account")
+        val driveAuto = booleanPreferencesKey("drive_auto")
+        val driveOnlyDl = booleanPreferencesKey("drive_only_dl")
+        val driveLastSync = longPreferencesKey("drive_last_sync")
         val dlChannel = stringPreferencesKey("dl_channel")
         val dlAutoUpdate = booleanPreferencesKey("dl_auto_update")
         val dlLastUpdate = longPreferencesKey("dl_last_update")
@@ -163,6 +176,12 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             dlAskMetadata = this[Keys.dlAsk] ?: d.dlAskMetadata,
             dlCreatePlaylist = this[Keys.dlCreatePlaylist] ?: d.dlCreatePlaylist,
             dlOnlineGenre = this[Keys.dlOnlineGenre] ?: d.dlOnlineGenre,
+            driveRootId = this[Keys.driveRootId],
+            driveRootPath = this[Keys.driveRootPath],
+            driveAccount = this[Keys.driveAccount],
+            driveAutoSync = this[Keys.driveAuto] ?: d.driveAutoSync,
+            driveOnlyDownloads = this[Keys.driveOnlyDl] ?: d.driveOnlyDownloads,
+            driveLastSync = this[Keys.driveLastSync] ?: d.driveLastSync,
             dlChannel = this[Keys.dlChannel] ?: d.dlChannel,
             dlAutoUpdate = this[Keys.dlAutoUpdate] ?: d.dlAutoUpdate,
             dlLastUpdate = this[Keys.dlLastUpdate] ?: d.dlLastUpdate,
@@ -206,6 +225,14 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setDlAsk(v: Boolean) = edit { it[Keys.dlAsk] = v }
     suspend fun setDlCreatePlaylist(v: Boolean) = edit { it[Keys.dlCreatePlaylist] = v }
     suspend fun setDlOnlineGenre(v: Boolean) = edit { it[Keys.dlOnlineGenre] = v }
+    suspend fun setDriveRoot(id: String?, path: String?) = edit {
+        if (id == null) { it.remove(Keys.driveRootId); it.remove(Keys.driveRootPath) }
+        else { it[Keys.driveRootId] = id; it[Keys.driveRootPath] = path ?: "" }
+    }
+    suspend fun setDriveAccount(v: String?) = edit { if (v == null) it.remove(Keys.driveAccount) else it[Keys.driveAccount] = v }
+    suspend fun setDriveAutoSync(v: Boolean) = edit { it[Keys.driveAuto] = v }
+    suspend fun setDriveOnlyDownloads(v: Boolean) = edit { it[Keys.driveOnlyDl] = v }
+    suspend fun setDriveLastSync(v: Long) = edit { it[Keys.driveLastSync] = v }
     suspend fun setDlChannel(v: String) = edit { it[Keys.dlChannel] = v }
     suspend fun setDlAutoUpdate(v: Boolean) = edit { it[Keys.dlAutoUpdate] = v }
     suspend fun setDlLastUpdate(v: Long) = edit { it[Keys.dlLastUpdate] = v }

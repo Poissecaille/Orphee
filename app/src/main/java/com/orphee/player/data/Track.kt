@@ -20,6 +20,9 @@ data class Track(
     val volume: String,
     val relativePath: String,
     val dateAdded: Long,
+    /** Nom du fichier (ex. « 01 Titre.mp3 »), pour la synchronisation. */
+    val displayName: String = "",
+    val sizeBytes: Long = 0,
 ) {
     val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
     val albumArtUri: Uri get() = ContentUris.withAppendedId(ALBUM_ART, albumId)

@@ -48,6 +48,7 @@ class DownloadService : Service() {
                             .notify(NOTIF_ID, build(current?.meta?.title ?: current?.displayTitle ?: "Terminé", text, p, remaining))
                     }
                 }
+                (application as OrpheeApp).container.drive.onDownloadsFinished()
                 ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }

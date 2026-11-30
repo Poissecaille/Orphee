@@ -155,6 +155,8 @@ class MusicRepository(
             MediaStore.Audio.Media.VOLUME_NAME,
             MediaStore.Audio.Media.RELATIVE_PATH,
             MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.SIZE,
         )
         val result = ArrayList<Track>()
         val uri = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -171,6 +173,8 @@ class MusicRepository(
             val iVol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.VOLUME_NAME)
             val iRel = c.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
             val iDate = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val iName = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val iSize = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             while (c.moveToNext()) {
                 result += Track(
                     id = c.getLong(iId),
@@ -185,6 +189,8 @@ class MusicRepository(
                     volume = c.getString(iVol) ?: MusicFolder.PRIMARY_VOLUME,
                     relativePath = c.getString(iRel) ?: "",
                     dateAdded = c.getLong(iDate),
+                    displayName = c.getString(iName) ?: "",
+                    sizeBytes = c.getLong(iSize),
                 )
             }
         }

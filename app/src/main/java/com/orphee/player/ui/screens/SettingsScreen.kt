@@ -161,6 +161,11 @@ fun SettingsScreen(nav: Nav) {
             Label("Synchro image / son")
             Choices(listOf(0, 100, 150, 250, 400), s.visualizerLatencyMs, { "${it}ms" }) { v -> scope.launch { c.settings.setLatency(v) } }
 
+            SectionTitle("Google Drive", Modifier.padding(top = 16.dp))
+            Text(s.driveRootPath?.let { "Mon Drive$it" } ?: "Non configuré", style = PixelType.body, color = p.text)
+            Spacer(Modifier.height(6.dp))
+            PixelTextButton("Synchronisation Google Drive", { nav.open(Routes.DRIVE) }, icon = PixelIcons.Folder)
+
             SectionTitle("Glyph Interface (Nothing)", Modifier.padding(top = 16.dp))
             ToggleRow("Glyph réactif", "Les LED suivent la musique", s.glyphEnabled) { v -> scope.launch { c.settings.setGlyph(v) } }
             Text("État : $glyphStatus", style = PixelType.bodySmall, color = p.textDim)
