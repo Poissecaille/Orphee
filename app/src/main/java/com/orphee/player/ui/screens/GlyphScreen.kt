@@ -94,9 +94,17 @@ fun GlyphScreen(nav: Nav) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PixelTextButton("Tester", { c.glyph.test() }, icon = PixelIcons.Glyph)
-                Spacer(Modifier.width(12.dp))
-                Text("État : $status", style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                PixelTextButton("Reconnecter", { c.glyph.reconnect() }, icon = PixelIcons.Refresh)
             }
+            Text("État : $status", style = PixelType.bodySmall,
+                color = if (status.contains("injoignable") || status.startsWith("Erreur") || status.contains("refusé")) p.accent else p.textDim,
+                modifier = Modifier.padding(top = 6.dp))
+            if (status.contains("injoignable") || status.contains("refusé")) Text(
+                "Si ça persiste : le mode debug Glyph a peut-être expiré (48 h) — relance la commande adb ci-dessous, " +
+                    "puis « Reconnecter ». Une autre app ou un Glyph Toy actif peut aussi occuper la matrice.",
+                style = PixelType.bodySmall, color = p.textDim,
+            )
 
             SectionTitle("Aperçu", Modifier.padding(top = 12.dp))
             Text(

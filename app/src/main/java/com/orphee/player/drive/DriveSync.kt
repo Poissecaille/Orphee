@@ -99,8 +99,12 @@ class DriveSync(
         if (!running.compareAndSet(false, true)) return
         val s = settings.settings.value
         try {
-            val rootId: String = s.driveRootId
-                ?: run { emit(SyncState(message = "Choisis d'abord un dossier racine sur le Drive"), onProgress); return }
+            val maybeRoot = s.driveRootId
+            if (maybeRoot == null) {
+                emit(SyncState(message = "Choisis d'abord un dossier racine sur le Drive"), onProgress)
+                return
+            }
+            val rootId: String = maybeRoot
             emit(SyncState(running = true, message = "Connexion…"), onProgress)
             if (silentToken() == null) {
                 emit(SyncState(message = "Reconnecte Google Drive depuis l'écran Drive"), onProgress); return

@@ -57,57 +57,103 @@ class GlyphController(
     fun test() {
         if (!sdkPresent()) { _status.value = "SDK Glyph absent de cette version"; return }
         scope.launch(Dispatchers.Default) {
-            val existing = backend
-            val b = existing ?: runCatching { connect() }.onFailure {
-                _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}"
-            }.getOrNull() ?: return@launch
+            val existing = backend?.takeIf { it.alive }
+            val b = existing ?: connectWithRetry(attempts = 2) ?: return@launch
             _status.value = "Test : ${b.name}"
             runCatching { b.test() }.onFailure { _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}" }
             delay(2000)
             if (existing == null) runCatching { b.close() }
-            if (_status.value.startsWith("Test")) _status.value = if (existing == null) "Test terminé : ${b.name}" else "Actif : ${b.name}"
+            if (_status.value.startsWith("Test")) _status.value = if (existing == null) "Test réussi : ${b.name}" else "Actif : ${b.name}"
         }
+    }
+
+    /** Coupe puis relance la connexion (bouton « Reconnecter »). */
+    fun reconnect() {
+        stop()
+        if (settings.settings.value.glyphEnabled && playing.value) start()
+        else _status.value = if (settings.settings.value.glyphEnabled) "En attente de lecture" else "Inactif"
     }
 
     private fun sdkPresent() = runCatching { Class.forName(KETCHUM + "GlyphManager") }.isSuccess ||
         runCatching { Class.forName(KETCHUM + "GlyphMatrixManager") }.isSuccess
 
+    /** Connexion avec plusieurs essais (le service Nothing met parfois du temps à répondre). */
+    private suspend fun connectWithRetry(attempts: Int): Backend? {
+        repeat(attempts) { i ->
+            val b = runCatching { connect() }.onFailure {
+                Log.w(TAG, "Glyph", it)
+                _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}"
+            }.getOrNull()
+            if (b != null) return b
+            // refus explicite ou modèle inconnu : inutile d'insister
+            if (_status.value.startsWith("Modèle") || _status.value.startsWith("Glyph refusé")) return null
+            if (i < attempts - 1) delay(1500L * (i + 1))
+        }
+        return null
+    }
+
     private fun start() {
         if (loop?.isActive == true) return
         if (!sdkPresent()) { _status.value = "SDK Glyph absent de cette version"; return }
         loop = scope.launch(Dispatchers.Default) {
-            val b = runCatching { connect() }.onFailure { Log.w(TAG, "Glyph", it) }.getOrNull()
-            if (b == null) {
-                if (!_status.value.startsWith("Modèle") && !_status.value.startsWith("Glyph refusé") && !_status.value.startsWith("Service"))
-                    _status.value = "Connexion Glyph impossible (mode debug activé ?)"
-                return@launch
-            }
-            backend = b
-            _status.value = "Actif : ${b.name}"
-            val signal = GlyphSignal()
-            var patternId = ""
-            var pattern: GlyphPattern? = null
-            val n = b.matrixSize
-            val frame = FloatArray(max(1, n * n))
-            var last = System.nanoTime()
+            var failures = 0
+            // Boucle de vie : (re)connexion automatique tant que le Glyph doit être actif
             while (isActive) {
-                val cfg = settings.settings.value
-                if (cfg.glyphPattern != patternId) { patternId = cfg.glyphPattern; pattern = GlyphPattern.create(patternId) }
-                val now = System.nanoTime()
-                val dt = ((now - last) / 1e9f).coerceIn(0.005f, 0.2f)
-                last = now
-                val inp = signal.update(analyzer.latest(), dt, cfg.glyphSensitivity / 100f, demo = false)
-                val bright = cfg.glyphBrightness / 100f
-                runCatching {
-                    if (n > 0) {
-                        pattern!!.render(inp, frame, n)
-                        b.showMatrix(frame, bright)
-                    } else {
-                        b.showLevel((inp.bass * 0.6f + inp.energy * 0.7f).coerceIn(0f, 1f))
-                    }
-                }.onFailure { _status.value = "Erreur Glyph : ${it.cause?.message ?: it.message}" }
-                delay((1000L / cfg.glyphFps.coerceIn(5, 40)).coerceAtLeast(b.minFrameDelayMs))
+                _status.value = if (failures == 0) "Connexion…" else "Reconnexion… (essai ${failures + 1})"
+                val b = connectWithRetry(attempts = 3)
+                if (b == null) {
+                    failures++
+                    if (_status.value.startsWith("Modèle") || _status.value.startsWith("Glyph refusé")) return@launch
+                    val wait = (5_000L * failures).coerceAtMost(30_000L)
+                    _status.value = "Service Glyph injoignable, nouvel essai dans ${wait / 1000} s"
+                    delay(wait)
+                    continue
+                }
+                failures = 0
+                backend = b
+                _status.value = "Actif : ${b.name}"
+                try {
+                    renderLoop(b)
+                } finally {
+                    runCatching { b.close() }
+                    backend = null
+                }
+                if (isActive) {
+                    _status.value = "Connexion Glyph perdue, reconnexion…"
+                    delay(1_000)
+                }
             }
+        }
+    }
+
+    /** Affiche les images tant que la connexion est vivante ; rend la main si elle tombe. */
+    private suspend fun kotlinx.coroutines.CoroutineScope.renderLoop(b: Backend) {
+        val signal = GlyphSignal()
+        var patternId = ""
+        var pattern: GlyphPattern? = null
+        val n = b.matrixSize
+        val frame = FloatArray(max(1, n * n))
+        var last = System.nanoTime()
+        var errors = 0
+        while (isActive && b.alive) {
+            val cfg = settings.settings.value
+            if (cfg.glyphPattern != patternId) { patternId = cfg.glyphPattern; pattern = GlyphPattern.create(patternId) }
+            val now = System.nanoTime()
+            val dt = ((now - last) / 1e9f).coerceIn(0.005f, 0.2f)
+            last = now
+            val inp = signal.update(analyzer.latest(), dt, cfg.glyphSensitivity / 100f, demo = false)
+            val bright = cfg.glyphBrightness / 100f
+            val ok = runCatching {
+                if (n > 0) {
+                    pattern!!.render(inp, frame, n)
+                    b.showMatrix(frame, bright)
+                } else {
+                    b.showLevel((inp.bass * 0.6f + inp.energy * 0.7f).coerceIn(0f, 1f))
+                }
+            }.onFailure { Log.w(TAG, "frame", it) }.isSuccess
+            errors = if (ok) 0 else errors + 1
+            if (errors >= 10) return // le service ne répond plus : on se reconnecte
+            delay((1000L / cfg.glyphFps.coerceIn(5, 40)).coerceAtLeast(b.minFrameDelayMs))
         }
     }
 
@@ -116,7 +162,7 @@ class GlyphController(
         loop = null
         backend?.let { b -> runCatching { b.close() } }
         backend = null
-        if (sdkPresent()) _status.value = "Inactif"
+        if (sdkPresent()) _status.value = if (settings.settings.value.glyphEnabled) "En attente de lecture" else "Inactif"
     }
 
     // ---------- Réflexion ----------
@@ -126,6 +172,8 @@ class GlyphController(
         /** Côté de la matrice (0 = Glyph classique à canaux). */
         val matrixSize: Int
         val minFrameDelayMs: Long
+        /** Faux dès que le service signale une déconnexion. */
+        val alive: Boolean
         fun showMatrix(values: FloatArray, brightness: Float) {}
         fun showLevel(level: Float) {}
         fun test()
@@ -173,9 +221,12 @@ class GlyphController(
         Class.forName(KETCHUM + "Common").getMethod("getDeviceMatrixLength").invoke(null) as Int
     }.getOrDefault(0)
 
-    private fun <T> callback(iface: Class<*>, onConnected: () -> T): Any =
+    private fun callback(iface: Class<*>, flag: MutableStateFlow<Boolean>): Any =
         Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, m, _ ->
-            if (m.name == "onServiceConnected") onConnected()
+            when (m.name) {
+                "onServiceConnected" -> flag.value = true
+                "onServiceDisconnected" -> flag.value = false
+            }
             when (m.returnType) {
                 Boolean::class.javaPrimitiveType -> false
                 Int::class.javaPrimitiveType -> 0
@@ -184,7 +235,7 @@ class GlyphController(
         }
 
     private suspend fun awaitConnected(flag: MutableStateFlow<Boolean>): Boolean {
-        repeat(30) { if (flag.value) return true; delay(100) }
+        repeat(80) { if (flag.value) return true; delay(100) } // jusqu'à 8 s
         return flag.value
     }
 
@@ -197,16 +248,20 @@ class GlyphController(
         val manager = cls.method("getInstance", Context::class.java)?.invoke(null, context) ?: return null
         val connected = MutableStateFlow(false)
         val init = cls.method("init", cbIface) ?: return null
-        init.invoke(manager, callback(cbIface) { connected.value = true })
-        if (!awaitConnected(connected)) { _status.value = "Service Glyph injoignable"; return null }
+        val unInit = { runCatching { cls.method("unInit")?.invoke(manager) } }
+        // repart d'un état propre : un init précédent resté à moitié ouvert bloque le rappel de connexion
+        unInit()
+        init.invoke(manager, callback(cbIface, connected))
+        if (!awaitConnected(connected)) { unInit(); _status.value = "Service Glyph injoignable"; return null }
         val ok = runCatching { cls.method("register", String::class.java)?.invoke(manager, device) as? Boolean }.getOrNull()
-        if (ok == false) { _status.value = "Glyph refusé (mode debug activé ? clé)"; return null }
+        if (ok == false) { unInit(); _status.value = "Glyph refusé (mode debug activé ? clé)"; return null }
         runCatching { cls.method("setGlyphMatrixTimeout", Boolean::class.javaPrimitiveType!!)?.invoke(manager, false) }
         val setFrame = cls.method("setAppMatrixFrame", IntArray::class.java)
             ?: cls.method("setMatrixFrame", IntArray::class.java) ?: return null
         return object : Backend {
             override val name = "Glyph Matrix ${size}×$size ($code)"
             override val matrixSize = size
+            override val alive get() = connected.value
             override val minFrameDelayMs = 25L
             private val pixels = IntArray(size * size)
             override fun showMatrix(values: FloatArray, brightness: Float) {
@@ -230,10 +285,12 @@ class GlyphController(
         val manager = cls.method("getInstance", Context::class.java)?.invoke(null, context) ?: return null
         val connected = MutableStateFlow(false)
         val init = cls.method("init", cbIface) ?: return null
-        init.invoke(manager, callback(cbIface) { connected.value = true })
-        if (!awaitConnected(connected)) { _status.value = "Service Glyph injoignable"; return null }
+        val unInit = { runCatching { cls.method("unInit")?.invoke(manager) } }
+        unInit()
+        init.invoke(manager, callback(cbIface, connected))
+        if (!awaitConnected(connected)) { unInit(); _status.value = "Service Glyph injoignable"; return null }
         val ok = cls.method("register", String::class.java)?.invoke(manager, device) as? Boolean
-        if (ok == false) { _status.value = "Glyph refusé (mode debug activé ? clé)"; return null }
+        if (ok == false) { unInit(); _status.value = "Glyph refusé (mode debug activé ? clé)"; return null }
         cls.method("openSession")?.invoke(manager)
         val builderGetter = cls.method("getGlyphFrameBuilder") ?: return null
         val frameCls = runCatching { Class.forName(KETCHUM + "GlyphFrame") }.getOrNull() ?: return null
@@ -243,6 +300,7 @@ class GlyphController(
         return object : Backend {
             override val name = "Glyph $code ($channels canaux)"
             override val matrixSize = 0
+            override val alive get() = connected.value
             override val minFrameDelayMs = 70L
             private var lastLit = -1
             override fun showLevel(level: Float) {
