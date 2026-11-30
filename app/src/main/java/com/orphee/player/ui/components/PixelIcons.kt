@@ -84,6 +84,10 @@ object PixelIcons {
     val Star = g(
         "....X....", "....X....", "...XXX...", "XXXXXXXXX", ".XXXXXXX.", "..XXXXX..", "..XX.XX..", ".XX...XX.",
     )
+    /** Étiquette de classement (styles). */
+    val Tag = g(
+        "XXXXX....", "X....X...", "X.XX..X..", "X.XX...X.", "X......X.", "X.....X..", "X....X...", "XXXXX....",
+    )
     val Playlist = g(
         "XXXXXXX..", ".........", "XXXXXXX..", ".........", "XXXX..X..", "......XX.", "......X.X", "....XXX..", "....XXX..",
     )

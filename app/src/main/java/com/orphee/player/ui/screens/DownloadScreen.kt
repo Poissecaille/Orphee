@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,7 +66,7 @@ import com.orphee.player.ui.theme.LocalPalette
 import com.orphee.player.ui.theme.PixelType
 import kotlinx.coroutines.launch
 
-private enum class DlTab { SEARCH, QUEUE, OPTIONS }
+private enum class DlTab { SEARCH, DISCOVER, QUEUE, OPTIONS }
 
 @Composable
 fun DownloadScreen(nav: Nav) {
@@ -128,8 +129,12 @@ fun DownloadScreen(nav: Nav) {
 
     Column(Modifier.fillMaxSize().background(p.background)) {
         ScreenHeader("Télécharger", nav::back)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             PixelTextButton("Chercher", { tab = DlTab.SEARCH }, selected = tab == DlTab.SEARCH, icon = PixelIcons.Search)
+            PixelTextButton("Découvrir", { tab = DlTab.DISCOVER }, selected = tab == DlTab.DISCOVER, icon = PixelIcons.Disc)
             val active = jobs.count { !it.finished }
             PixelTextButton(if (active > 0) "File ($active)" else "File", { tab = DlTab.QUEUE }, selected = tab == DlTab.QUEUE, icon = PixelIcons.Queue)
             PixelTextButton("Options", { tab = DlTab.OPTIONS }, selected = tab == DlTab.OPTIONS, icon = PixelIcons.Settings)
@@ -207,6 +212,7 @@ fun DownloadScreen(nav: Nav) {
                     }
                 }
             }
+            DlTab.DISCOVER -> DiscoverTab()
             DlTab.QUEUE -> QueueTab(jobs)
             DlTab.OPTIONS -> OptionsTab { nav.open(com.orphee.player.ui.Routes.DRIVE) }
         }

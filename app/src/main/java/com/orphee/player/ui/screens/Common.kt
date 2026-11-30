@@ -177,7 +177,7 @@ fun TrackMenu(
         MenuItem("Lire ensuite", PixelIcons.Next, onDismiss) { c.player.playNext(listOf(track)) }
         MenuItem("Ajouter à la file", PixelIcons.Queue, onDismiss) { c.player.enqueue(listOf(track)) }
         MenuItem("Ajouter à une playlist", PixelIcons.Playlist, onDismiss, onAddToPlaylist)
-        MenuItem("Changer le style (${track.genre})", PixelIcons.Star, onDismiss, onChangeGenre)
+        MenuItem("Changer le style (${track.genre})", PixelIcons.Tag, onDismiss, onChangeGenre)
         MenuItem("Artiste / album…", PixelIcons.Person, onDismiss, onChangeMeta)
         val fav = c.playlists.isFavorite(track.id)
         MenuItem(if (fav) "Retirer des favoris" else "Ajouter aux favoris", if (fav) PixelIcons.HeartOutline else PixelIcons.Heart, onDismiss) {
@@ -323,7 +323,7 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PixelTextButton("Playlist", { addDialog = true }, icon = PixelIcons.Plus)
-            PixelTextButton("Style", { genreDialog = true }, icon = PixelIcons.Star)
+            PixelTextButton("Style", { genreDialog = true }, icon = PixelIcons.Tag)
             PixelTextButton("Artiste/Album", { metaDialog = true }, icon = PixelIcons.Person)
             PixelIconButton(PixelIcons.Play, { c.player.play(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Next, { c.player.playNext(tracks()); onClear() }, size = 18.dp)

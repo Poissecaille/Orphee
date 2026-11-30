@@ -58,7 +58,7 @@ private enum class Tab(val label: String, val glyph: PixelGlyph) {
     TRACKS("Titres", PixelIcons.Note),
     ALBUMS("Albums", PixelIcons.Disc),
     ARTISTS("Artistes", PixelIcons.Person),
-    GENRES("Styles", PixelIcons.Star),
+    GENRES("Styles", PixelIcons.Tag),
     FOLDERS("Dossiers", PixelIcons.Folder),
     PLAYLISTS("Playlists", PixelIcons.Playlist),
 }
@@ -80,6 +80,9 @@ fun LibraryScreen(nav: Nav) {
                 Text("ORPHÉE", style = PixelType.display, color = p.text)
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(8.dp).background(p.accent))
+                Spacer(Modifier.width(6.dp))
+                Text("v${c.versionName}", style = PixelType.small, color = p.textDim,
+                    modifier = Modifier.align(Alignment.Bottom).padding(bottom = 4.dp))
             }
             Spacer(Modifier.weight(1f))
             val jobs by c.downloader.jobs.collectAsStateWithLifecycle()
@@ -107,7 +110,7 @@ fun LibraryScreen(nav: Nav) {
                 Tab.TRACKS -> TracksTab(library, nav)
                 Tab.ALBUMS -> AlbumsTab(library, nav)
                 Tab.ARTISTS -> ArtistsTab(library, nav)
-                Tab.GENRES -> GroupList(library.genres.map { Triple(it.name, "${it.tracks.size} titres", it.name) }, PixelIcons.Star) {
+                Tab.GENRES -> GroupList(library.genres.map { Triple(it.name, "${it.tracks.size} titres", it.name) }, PixelIcons.Tag) {
                     nav.collection(CollectionKind.GENRE, it)
                 }
                 Tab.FOLDERS -> GroupList(library.folders.map { Triple(it.label, "${it.tracks.size} titres", it.key) }, PixelIcons.Folder) {
