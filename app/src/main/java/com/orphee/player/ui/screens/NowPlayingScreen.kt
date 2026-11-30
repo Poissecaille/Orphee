@@ -158,7 +158,7 @@ fun NowPlayingScreen(nav: Nav) {
                     androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.22f,
                 )
             }
-            if (showLyrics) LyricsView(track, position, Modifier.fillMaxSize()) else PixelBarsVisualizer(
+            if (showLyrics) LyricsView(track, position, state.isPlaying, Modifier.fillMaxSize()) else PixelBarsVisualizer(
                 analyzer = c.analyzer,
                 palette = p,
                 barCount = settings.barCount,
