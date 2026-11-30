@@ -55,7 +55,7 @@ data class AppSettings(
     val barCount: Int = 24,
     val crtEffect: Boolean = true,
     val reflection: Boolean = true,
-    val stageBackground: Boolean = true,
+    val stageBackground: Boolean = false,
     val artStyle: ArtStyle = ArtStyle.PIXEL,
     val visualizerLatencyMs: Int = 150,
     val glyphEnabled: Boolean = false,
