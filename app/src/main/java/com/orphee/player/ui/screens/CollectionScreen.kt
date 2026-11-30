@@ -68,6 +68,7 @@ fun CollectionScreen(nav: Nav, kind: CollectionKind, key: String) {
         }
     }
 
+    var sel by remember(kind, key) { mutableStateOf(setOf<Int>()) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -77,6 +78,15 @@ fun CollectionScreen(nav: Nav, kind: CollectionKind, key: String) {
                 PixelIconButton(PixelIcons.Settings, { renaming = true }, size = 18.dp)
                 PixelIconButton(PixelIcons.Close, { confirmDelete = true }, size = 18.dp)
             }
+        }
+        if (sel.isNotEmpty()) {
+            val current = tracks
+            SelectionBar(
+                count = sel.size, label = "sélectionné(s)",
+                tracks = { sel.sorted().mapNotNull { current.getOrNull(it) } },
+                onClear = { sel = emptySet() },
+                onSelectAll = { sel = current.indices.toSet() },
+            )
         }
         LazyColumn(Modifier.fillMaxSize()) {
             if (kind == CollectionKind.ALBUM && tracks.isNotEmpty()) {
@@ -117,11 +127,15 @@ fun CollectionScreen(nav: Nav, kind: CollectionKind, key: String) {
             if (tracks.isEmpty()) {
                 item { EmptyState(if (kind == CollectionKind.PLAYLIST) "Playlist vide.\nAjoute des titres depuis leur menu." else "Rien ici.", art = com.orphee.player.R.drawable.pl_empty_folder) }
             } else {
-                item { PlayAllRow(tracks, "${tracks.size} titres · ${formatDuration(tracks.totalDurationMs())}") }
+                item { PlayAllRow(tracks, "${tracks.size} titres · ${formatDuration(tracks.totalDurationMs())}",
+                    showAddToPlaylist = kind != CollectionKind.PLAYLIST) }
                 itemsIndexed(tracks, key = { i, t -> "$i-${t.id}" }) { i, t ->
+                    val toggle = { sel = if (i in sel) sel - i else sel + i }
                     TrackRow(
                         t,
-                        onClick = { c.player.play(tracks, i) },
+                        onClick = { if (sel.isNotEmpty()) toggle() else c.player.play(tracks, i) },
+                        selected = if (sel.isNotEmpty()) i in sel else null,
+                        onLongClick = toggle,
                         nav = nav,
                         showArt = kind != CollectionKind.ALBUM,
                         leading = if (kind == CollectionKind.ALBUM) (t.trackNumber % 1000).takeIf { it > 0 }?.toString() ?: "-" else null,

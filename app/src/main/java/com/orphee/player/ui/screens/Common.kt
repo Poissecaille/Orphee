@@ -69,9 +69,11 @@ fun ScreenHeader(
 
 /** Ligne d'en-tête avec un bouton « tout lire » et « aléatoire ». */
 @Composable
-fun PlayAllRow(tracks: List<Track>, subtitle: String? = null) {
+fun PlayAllRow(tracks: List<Track>, subtitle: String? = null, showAddToPlaylist: Boolean = true) {
     val player = LocalContainer.current.player
     val p = LocalPalette.current
+    var addDialog by remember { mutableStateOf(false) }
+    if (addDialog) AddToPlaylistDialog(tracks) { addDialog = false }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -79,6 +81,7 @@ fun PlayAllRow(tracks: List<Track>, subtitle: String? = null) {
     ) {
         PixelTextButton("Lire", { player.play(tracks) }, icon = PixelIcons.Play)
         PixelTextButton("Aléatoire", { player.play(tracks, shuffle = true) }, icon = PixelIcons.Shuffle)
+        if (showAddToPlaylist) PixelIconButton(PixelIcons.Playlist, { addDialog = true }, size = 18.dp)
         Spacer(Modifier.weight(1f))
         if (subtitle != null) Text(subtitle, style = PixelType.bodySmall, color = p.textDim)
     }
@@ -93,6 +96,9 @@ fun TrackRow(
     showArt: Boolean = true,
     leading: String? = null,
     playlistId: String? = null,
+    /** Mode sélection : null = désactivé (appui long = menu). */
+    selected: Boolean? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val container = LocalContainer.current
     val p = LocalPalette.current
@@ -105,11 +111,21 @@ fun TrackRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .background(if (current) p.surfaceHigh.copy(alpha = 0.5f) else p.background)
-            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+            .background(
+                when {
+                    selected == true -> p.accent.copy(alpha = 0.22f)
+                    current -> p.surfaceHigh.copy(alpha = 0.5f)
+                    else -> p.background
+                }
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick ?: { menu = true })
             .padding(start = 16.dp, end = 0.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selected != null) {
+            SelectBox(selected)
+            Spacer(Modifier.width(12.dp))
+        }
         if (leading != null) {
             Text(leading, style = PixelType.label, color = p.textDim, modifier = Modifier.width(32.dp))
         } else if (showArt) {
@@ -121,7 +137,7 @@ fun TrackRow(
             OneLine("${track.artist} · ${formatDuration(track.durationMs)}", PixelType.bodySmall, p.textDim)
         }
         if (current && state.isPlaying) PixelIcon(PixelIcons.Equalizer, size = 14.dp, tint = p.accent)
-        Box {
+        if (selected == null) Box {
             PixelIconButton(PixelIcons.More, { menu = true }, size = 16.dp, tint = p.textDim)
             TrackMenu(
                 expanded = menu,
@@ -251,5 +267,46 @@ fun EmptyState(text: String, glyph: PixelGlyph = PixelIcons.Note, @androidx.anno
         }
         Spacer(Modifier.size(16.dp))
         Text(text, style = PixelType.body, color = p.textDim)
+    }
+}
+
+
+/** Case à cocher pixel. */
+@Composable
+fun SelectBox(checked: Boolean, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Box(
+        modifier.size(22.dp).pixelBox(if (checked) p.accent else p.textDim, if (checked) p.accent else p.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) PixelIcon(PixelIcons.Check, size = 12.dp, tint = p.onAccent)
+    }
+}
+
+/**
+ * Barre d'actions de la sélection multiple : ajouter à une playlist, lire, lire ensuite, file d'attente.
+ * [tracks] calcule les titres concernés (dans l'ordre).
+ */
+@Composable
+fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: () -> Unit, onSelectAll: (() -> Unit)? = null) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    var addDialog by remember { mutableStateOf(false) }
+    if (addDialog) AddToPlaylistDialog(tracks()) { addDialog = false; onClear() }
+    androidx.activity.compose.BackHandler(onBack = onClear)
+    Column(Modifier.fillMaxWidth().background(p.surface).pixelBox(p.accent).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PixelIconButton(PixelIcons.Close, onClear, size = 14.dp)
+            val n = tracks().size
+            Text("$count $label · $n titres", style = PixelType.label, color = p.text, modifier = Modifier.weight(1f))
+            if (onSelectAll != null) PixelTextButton("Tout", onSelectAll)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            PixelTextButton("Playlist", { addDialog = true }, icon = PixelIcons.Plus)
+            PixelIconButton(PixelIcons.Play, { c.player.play(tracks()); onClear() }, size = 18.dp)
+            PixelIconButton(PixelIcons.Next, { c.player.playNext(tracks()); onClear() }, size = 18.dp)
+            PixelIconButton(PixelIcons.Queue, { c.player.enqueue(tracks()); onClear() }, size = 18.dp)
+            PixelIconButton(PixelIcons.Heart, { tracks().forEach { t -> if (!c.playlists.isFavorite(t.id)) c.playlists.toggleFavorite(t.id) }; onClear() }, size = 18.dp)
+        }
     }
 }

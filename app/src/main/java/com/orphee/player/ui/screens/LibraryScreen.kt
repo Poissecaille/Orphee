@@ -1,6 +1,8 @@
 package com.orphee.player.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -119,30 +121,68 @@ fun LibraryScreen(nav: Nav) {
 @Composable
 private fun TracksTab(library: Library, nav: Nav) {
     val player = LocalContainer.current.player
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { PlayAllRow(library.tracks, "${library.tracks.size} titres") }
-        itemsIndexed(library.tracks, key = { _, t -> t.id }) { i, t ->
-            TrackRow(t, onClick = { player.play(library.tracks, i) }, nav = nav)
+    var sel by remember { mutableStateOf(setOf<Long>()) }
+    Column(Modifier.fillMaxSize()) {
+        if (sel.isNotEmpty()) SelectionBar(
+            count = sel.size, label = "sélectionné(s)",
+            tracks = { library.tracks.filter { it.id in sel } },
+            onClear = { sel = emptySet() },
+            onSelectAll = { sel = library.tracks.map { it.id }.toSet() },
+        )
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (sel.isEmpty()) item { PlayAllRow(library.tracks, "${library.tracks.size} titres", showAddToPlaylist = false) }
+            itemsIndexed(library.tracks, key = { _, t -> t.id }) { i, t ->
+                val toggle = { sel = if (t.id in sel) sel - t.id else sel + t.id }
+                TrackRow(
+                    t,
+                    onClick = { if (sel.isNotEmpty()) toggle() else player.play(library.tracks, i) },
+                    nav = nav,
+                    selected = if (sel.isNotEmpty()) t.id in sel else null,
+                    onLongClick = toggle,
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumsTab(library: Library, nav: Nav) {
     val p = LocalPalette.current
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        items(library.albums, key = { it.id }) { album ->
-            Column(Modifier.clickable { nav.collection(CollectionKind.ALBUM, album.id.toString()) }) {
-                AlbumArt(album.tracks.first(), Modifier.fillMaxWidth(), pixels = 32)
-                Spacer(Modifier.height(6.dp))
-                OneLine(album.title, PixelType.body, p.text)
-                OneLine(album.artist, PixelType.bodySmall, p.textDim)
+    var sel by remember { mutableStateOf(setOf<Long>()) }
+    Column(Modifier.fillMaxSize()) {
+        if (sel.isNotEmpty()) SelectionBar(
+            count = sel.size, label = "album(s)",
+            tracks = { library.albums.filter { it.id in sel }.flatMap { it.tracks } },
+            onClear = { sel = emptySet() },
+            onSelectAll = { sel = library.albums.map { it.id }.toSet() },
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(library.albums, key = { it.id }) { album ->
+                val selected = album.id in sel
+                val toggle = { sel = if (selected) sel - album.id else sel + album.id }
+                Column(
+                    Modifier.combinedClickable(
+                        onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.ALBUM, album.id.toString()) },
+                        onLongClick = toggle,
+                    )
+                ) {
+                    Box {
+                        AlbumArt(album.tracks.first(), Modifier.fillMaxWidth().then(
+                            if (selected) Modifier.background(p.accent).padding(3.dp) else Modifier
+                        ), pixels = 32)
+                        if (sel.isNotEmpty()) SelectBox(selected, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OneLine(album.title, PixelType.body, if (selected) p.accent else p.text)
+                    OneLine("${album.artist} · ${album.tracks.size} titres", PixelType.bodySmall, p.textDim)
+                }
             }
         }
     }
