@@ -54,6 +54,12 @@ class Nav(private val controller: NavHostController) {
     fun back() { controller.popBackStack() }
     fun open(route: String) { controller.navigate(route) { launchSingleTop = true } }
     fun collection(kind: CollectionKind, key: String) = open(Routes.collection(kind, key))
+
+    /** Revient à [route] s'il est déjà dans la pile (l'écran courant coulisse), sinon l'ouvre. */
+    fun openOrReturn(route: String) {
+        val inStack = runCatching { controller.getBackStackEntry(route) }.isSuccess
+        if (inStack) controller.popBackStack(route, inclusive = false) else open(route)
+    }
 }
 
 @Composable
