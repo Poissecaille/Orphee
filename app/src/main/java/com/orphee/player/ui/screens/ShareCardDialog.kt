@@ -36,7 +36,7 @@ fun ShareCardDialog(track: Track, onDismiss: () -> Unit) {
     var card by remember(track.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(track.id, p.id) {
         card = withContext(Dispatchers.Default) {
-            val art = runCatching { ctx.contentResolver.loadThumbnail(track.uri, Size(256, 256), null) }.getOrNull()
+            val art = com.orphee.player.OrpheeAppHolder.container(ctx).artLoader.full(track)
             ShareCard.render(ctx, track, art, p)
         }
     }

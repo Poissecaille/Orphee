@@ -69,6 +69,7 @@ fun CollectionScreen(nav: Nav, kind: CollectionKind, key: String) {
     }
 
     var sel by remember(kind, key) { mutableStateOf(setOf<Int>()) }
+    var coverDialog by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -99,6 +100,8 @@ fun CollectionScreen(nav: Nav, kind: CollectionKind, key: String) {
                             Spacer(Modifier.height(4.dp))
                             Text(subtitle, style = PixelType.body, color = p.textDim,
                                 modifier = Modifier.clickable { tracks.firstOrNull()?.let { nav.collection(CollectionKind.ARTIST, it.artist) } })
+                            Spacer(Modifier.height(8.dp))
+                            PixelTextButton("Pochette…", { coverDialog = true }, icon = PixelIcons.Disc)
                         }
                     }
                 }
@@ -144,6 +147,10 @@ fun CollectionScreen(nav: Nav, kind: CollectionKind, key: String) {
                 }
             }
         }
+    }
+
+    if (coverDialog) library.albums.firstOrNull { it.id.toString() == key }?.let { a ->
+        CoverPickerDialog(a) { coverDialog = false }
     }
 
     val plId = playlistId

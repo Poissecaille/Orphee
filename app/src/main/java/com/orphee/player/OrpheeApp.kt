@@ -53,3 +53,8 @@ class AppContainer(app: Application) {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
     }.getOrNull().orEmpty()
 }
+
+/** Accès au conteneur depuis un Context (hors composition). */
+object OrpheeAppHolder {
+    fun container(context: android.content.Context) = (context.applicationContext as OrpheeApp).container
+}

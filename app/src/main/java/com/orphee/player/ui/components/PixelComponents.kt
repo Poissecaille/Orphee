@@ -306,8 +306,9 @@ fun AlbumArt(
     val palette = LocalPalette.current
     val settings by container.settings.settings.collectAsState()
     val artStyle = style ?: settings.artStyle
-    var bitmap by remember(track?.albumId, pixels, palette.id, artStyle) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(track?.albumId, pixels, palette.id, artStyle) {
+    val artVersion by container.artLoader.version.collectAsState()
+    var bitmap by remember(track?.albumKey, pixels, palette.id, artStyle, artVersion) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(track?.albumKey, pixels, palette.id, artStyle, artVersion) {
         if (track == null) return@LaunchedEffect
         val raw = container.artLoader.load(track, pixels) ?: return@LaunchedEffect
         bitmap = if (artStyle == ArtStyle.PALETTE) withContext(Dispatchers.Default) { quantize(raw, palette) } else raw
