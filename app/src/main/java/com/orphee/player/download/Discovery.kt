@@ -38,10 +38,13 @@ data class Suggestion(
 )
 
 data class DiscoverState(
-    val current: Suggestion? = null,
-    val loading: Boolean = false,
+    /** Propositions en attente de réponse (remplies en arrière-plan). */
+    val pool: List<Suggestion> = emptyList(),
+    val searching: Boolean = false,
     val message: String? = null,
     val wishlist: List<Suggestion> = emptyList(),
+    /** Toutes les sources ont été explorées (on repart dans 24 h). */
+    val exhausted: Boolean = false,
 )
 
 /**
@@ -85,28 +88,38 @@ class Discovery(
             val o = JSONObject(file.readText())
             o.optJSONObject("decided")?.let { d -> d.keys().forEach { decided[it] = d.getString(it) } }
             val wish = o.optJSONArray("wish") ?: JSONArray()
-            val list = (0 until wish.length()).map { i ->
-                val w = wish.getJSONObject(i)
-                Suggestion(w.getString("key"), w.getString("artist"), w.getString("album"), w.optString("year").ifBlank { null },
-                    w.optString("cover").ifBlank { null }, w.optString("reason"), w.getString("yt"), w.optString("ytTitle"))
-            }
-            _state.update { it.copy(wishlist = list) }
+            val list = (0 until wish.length()).map { i -> fromJson(wish.getJSONObject(i)) }
+            val poolArr = o.optJSONArray("pool") ?: JSONArray()
+            val pool = (0 until poolArr.length()).map { i -> fromJson(poolArr.getJSONObject(i)) }
+            sourceIndex = o.optInt("sourceIndex", 0)
+            exhaustedAt = o.optLong("exhaustedAt", 0L)
+            _state.update { it.copy(wishlist = list, pool = pool) }
         }.onFailure { Log.w(TAG, "load", it) }
     }
 
+    private fun fromJson(w: JSONObject) = Suggestion(
+        w.getString("key"), w.getString("artist"), w.getString("album"), w.optString("year").ifBlank { null },
+        w.optString("cover").ifBlank { null }, w.optString("reason"), w.getString("yt"), w.optString("ytTitle"),
+    )
+
+    private fun toJson(s: Suggestion) = JSONObject().put("key", s.key).put("artist", s.artist).put("album", s.album)
+        .put("year", s.year ?: "").put("cover", s.coverUrl ?: "").put("reason", s.reason).put("yt", s.youtubeUrl)
+        .put("ytTitle", s.youtubeTitle)
+
     private fun save() {
         val snapshot = _state.value.wishlist
+        val pool = _state.value.pool
+        val idx = sourceIndex
+        val exh = exhaustedAt
         val dec = HashMap(decided)
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val o = JSONObject()
                 o.put("decided", JSONObject(dec as Map<*, *>))
-                o.put("wish", JSONArray().apply {
-                    snapshot.forEach { s ->
-                        put(JSONObject().put("key", s.key).put("artist", s.artist).put("album", s.album).put("year", s.year ?: "")
-                            .put("cover", s.coverUrl ?: "").put("reason", s.reason).put("yt", s.youtubeUrl).put("ytTitle", s.youtubeTitle))
-                    }
-                })
+                o.put("wish", JSONArray().apply { snapshot.forEach { put(toJson(it)) } })
+                o.put("pool", JSONArray().apply { pool.forEach { put(toJson(it)) } })
+                o.put("sourceIndex", idx)
+                o.put("exhaustedAt", exh)
                 file.writeText(o.toString())
             }
         }
@@ -114,20 +127,25 @@ class Discovery(
 
     // ---------- Interaction ----------
 
-    /** Prépare la prochaine proposition si besoin. */
+    /** Lance (ou relance) le remplissage en arrière-plan tant que l'app tourne. */
     fun start() {
-        scope.launch(Dispatchers.IO) { load() }
-        if (_state.value.current == null && job?.isActive != true) next()
+        if (job?.isActive == true) return
+        job = scope.launch { fillLoop(POOL_TARGET) }
     }
 
-    fun answer(yes: Boolean) {
-        val s = _state.value.current ?: return
+    /** Remplissage borné, utilisé par la tâche périodique (app fermée). */
+    suspend fun fillOnce(max: Int) {
+        if (job?.isActive == true) return
+        fillLoop(minOf(POOL_TARGET, _state.value.pool.size + max))
+    }
+
+    fun answer(s: Suggestion, yes: Boolean) {
         decided[s.key] = if (yes) "yes" else "no"
         _state.update { st ->
-            st.copy(current = null, wishlist = if (yes) st.wishlist + s else st.wishlist)
+            st.copy(pool = st.pool.filterNot { it.key == s.key }, wishlist = if (yes) st.wishlist + s else st.wishlist)
         }
         save()
-        next()
+        start()
     }
 
     fun removeWish(key: String) {
@@ -154,28 +172,52 @@ class Discovery(
         }
     }
 
-    /** Recommence l'analyse (après ajout de musique, par exemple). */
+    /** Repart de zéro dans les sources (après ajout de musique, par exemple). */
     fun refresh() {
         job?.cancel()
         queue.clear()
         sourceIndex = 0
+        exhaustedAt = 0L
         sources = emptyList()
-        _state.update { it.copy(current = null, message = null) }
-        next()
+        _state.update { it.copy(message = null, exhausted = false) }
+        save()
+        start()
     }
 
-    private fun next() {
-        job?.cancel()
-        job = scope.launch {
-            _state.update { it.copy(loading = true, message = null) }
-            val found = withContext(Dispatchers.IO) { runCatching { findNext() }.onFailure { Log.w(TAG, "next", it) }.getOrNull() }
-            _state.update {
-                it.copy(
-                    current = found, loading = false,
-                    message = if (found == null) "Plus de proposition pour l'instant. Ajoute de la musique ou réessaie plus tard." else null,
-                )
-            }
+    /**
+     * Boucle douce : une proposition à la fois, avec des pauses (Deezer ≥ 1,5 s entre appels,
+     * YouTube ≥ 20 s entre recherches). S'arrête quand la réserve est pleine.
+     */
+    private suspend fun fillLoop(target: Int) {
+        withContext(Dispatchers.IO) { load() }
+        if (exhaustedAt > 0 && System.currentTimeMillis() - exhaustedAt < 24 * 3600_000L) {
+            _state.update { it.copy(exhausted = true) }
+            return
         }
+        // retire de la réserve ce qui est entre-temps arrivé dans la bibliothèque
+        val lib = music.awaitLoaded()
+        _state.update { st -> st.copy(pool = st.pool.filterNot { owned(it.artist, it.album, lib) }) }
+        while (_state.value.pool.size < target) {
+            _state.update { it.copy(searching = true, message = null) }
+            val found = withContext(Dispatchers.IO) {
+                runCatching { findNext() }.onFailure {
+                    Log.w(TAG, "next", it)
+                    _state.update { st -> st.copy(message = "Recherche interrompue : ${it.message?.take(100)}") }
+                }.getOrNull()
+            }
+            if (found == null) {
+                if (sourceIndex >= sources.size && queue.isEmpty() && sources.isNotEmpty()) {
+                    exhaustedAt = System.currentTimeMillis()
+                    _state.update { it.copy(exhausted = true) }
+                }
+                break
+            }
+            _state.update { it.copy(pool = it.pool + found) }
+            save()
+            kotlinx.coroutines.delay(YT_GAP_MS)
+        }
+        _state.update { it.copy(searching = false) }
+        save()
     }
 
     // ---------- Recherche ----------
@@ -193,11 +235,43 @@ class Discovery(
                 null
             } ?: continue
             val key = keyOf(c.artist, c.album)
-            if (decided.containsKey(key) || _state.value.wishlist.any { it.key == key }) continue
+            if (decided.containsKey(key) || _state.value.wishlist.any { it.key == key } || _state.value.pool.any { it.key == key }) continue
+            if (owned(c.artist, c.album, lib) || inDownloads(c.artist, c.album)) continue
             val yt = findYoutubeAlbum(c.artist, c.album) ?: continue
             return Suggestion(key, c.artist, c.album, c.year, c.cover, c.reason, yt.first, yt.second)
         }
         return null
+    }
+
+    /** Titre d'album sans les mentions d'édition (Deluxe, Remastered, année…). */
+    private fun albumCore(s: String) = norm(
+        s.replace(Regex("[\\(\\[][^\\)\\]]*[\\)\\]]"), " ")
+            .replace(Regex("(?i)\\b(deluxe|edition|remaster(ed)?|expanded|bonus|version|anniversary|special)\\b"), " ")
+    )
+
+    private fun sameAlbum(a: String, b: String): Boolean {
+        val x = albumCore(a); val y = albumCore(b)
+        return x.isNotEmpty() && y.isNotEmpty() && (x == y || x.contains(y) || y.contains(x))
+    }
+
+    /** L'album est-il déjà dans la bibliothèque (pour cet artiste, ou sous n'importe quel artiste à titre identique) ? */
+    private fun owned(artist: String, album: String, lib: Library): Boolean {
+        val na = norm(artist)
+        return lib.albums.any { a ->
+            sameAlbum(a.title, album) && (norm(a.artist) == na || a.tracks.any { t -> norm(t.artist) == na } ||
+                albumCore(a.title) == albumCore(album) && albumCore(album).length > 6)
+        }
+    }
+
+    /** Pour l'affichage : la proposition est-elle désormais dans la bibliothèque ? */
+    fun isOwned(s: Suggestion) = owned(s.artist, s.album, music.library.value)
+
+    /** Déjà dans la file de téléchargement (en cours ou terminé dans cette session) ? */
+    private fun inDownloads(artist: String, album: String) = downloader.jobs.value.any { j ->
+        val al = j.meta?.album ?: j.albumOverride
+        val ar = j.meta?.artist ?: j.forcedArtist
+        al != null && ar != null && j.status != JobStatus.CANCELED && j.status != JobStatus.ERROR &&
+            sameAlbum(al, album) && norm(ar) == norm(artist)
     }
 
     /** Artistes de la bibliothèque, les plus écoutés (30 j) puis les plus fournis. */
@@ -213,15 +287,14 @@ class Discovery(
     /** Ajoute à la file : albums manquants de l'artiste, puis 2 albums de chacun de ses artistes similaires. */
     private fun fillFrom(artistName: String, lib: Library) {
         val id = deezerArtistId(artistName) ?: return
-        val owned = lib.albums.filter { it.artist.equals(artistName, true) }.map { norm(it.title) }.toSet()
-        deezerAlbums(id).filter { norm(it.title) !in owned }.take(3).forEach { (_, title, year, cover) ->
+        deezerAlbums(id).filterNot { owned(artistName, it.title, lib) }.take(3).forEach { (_, title, year, cover) ->
             queue.addLast(Candidate(artistName, title, year, cover, "Autre album de $artistName"))
         }
         val libArtists = lib.artists.map { norm(it.name) }.toSet()
         val related = deezerRelated(id)
         related.forEach { (rid, rname) ->
             val alreadyHave = norm(rname) in libArtists
-            deezerAlbums(rid).take(if (alreadyHave) 1 else 2).forEach { (_, title, year, cover) ->
+            deezerAlbums(rid).filterNot { owned(rname, it.title, lib) }.take(if (alreadyHave) 1 else 2).forEach { (_, title, year, cover) ->
                 queue.addLast(Candidate(rname, title, year, cover, "Similaire à $artistName"))
             }
         }
@@ -283,7 +356,13 @@ class Discovery(
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
+    private var lastDeezer = 0L
+
     private fun get(url: String): String {
+        // au moins 1,5 s entre deux appels Deezer
+        val wait = lastDeezer + DEEZER_GAP_MS - System.currentTimeMillis()
+        if (wait > 0) Thread.sleep(wait)
+        lastDeezer = System.currentTimeMillis()
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000
         c.readTimeout = 8000
@@ -291,5 +370,12 @@ class Discovery(
         return try { c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
     }
 
-    private companion object { const val TAG = "OrpheeDiscover" }
+    private var exhaustedAt = 0L
+
+    private companion object {
+        const val TAG = "OrpheeDiscover"
+        const val POOL_TARGET = 25
+        const val YT_GAP_MS = 20_000L
+        const val DEEZER_GAP_MS = 1_500L
+    }
 }

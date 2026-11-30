@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -42,6 +43,8 @@ class MainActivity : ComponentActivity() {
         container.player.connect()
         if (!permissionGranted) requestPermissions()
         handleShare(intent)
+        // propositions « Découvrir » : remplissage doux en arrière-plan peu après l'ouverture
+        container.scope.launch { kotlinx.coroutines.delay(30_000); if (hasAudioPermission()) container.discovery.start() }
 
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()

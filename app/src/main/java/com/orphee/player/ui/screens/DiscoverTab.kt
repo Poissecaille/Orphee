@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,66 +79,104 @@ private fun RemoteCover(url: String?, seed: String, modifier: Modifier = Modifie
 @Composable
 fun DiscoverTab() {
     val c = LocalContainer.current
-    val p = LocalPalette.current
     val st by c.discovery.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { c.discovery.start() }
     var showWish by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf<Suggestion?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PixelTextButton("Propositions", { showWish = false }, selected = !showWish, icon = PixelIcons.Search)
+            PixelTextButton("Propositions (${st.pool.size})", { showWish = false }, selected = !showWish, icon = PixelIcons.Search)
             PixelTextButton("À télécharger (${st.wishlist.size})", { showWish = true }, selected = showWish, icon = PixelIcons.Download)
         }
-        if (!showWish) Proposal(st.current, st.loading, st.message)
-        else Wishlist(st.wishlist)
+        if (!showWish) Proposals(st) { opened = it } else Wishlist(st.wishlist)
     }
+    opened?.let { s -> AnswerDialog(s, onDismiss = { opened = null }) { yes -> c.discovery.answer(s, yes); opened = null } }
 }
 
 @Composable
-private fun Proposal(s: Suggestion?, loading: Boolean, message: String?) {
+private fun Proposals(st: com.orphee.player.download.DiscoverState, onOpen: (Suggestion) -> Unit) {
     val c = LocalContainer.current
     val p = LocalPalette.current
-    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        when {
-            s != null -> {
-                Text(s.reason.uppercase(), style = PixelType.small, color = p.accent)
-                Spacer(Modifier.height(8.dp))
-                RemoteCover(s.coverUrl, s.key, Modifier.fillMaxWidth(0.72f).pixelBox(p.textDim, p.surface, 2.dp).padding(4.dp), pixels = 48)
-                Spacer(Modifier.height(12.dp))
-                Text(s.album, style = PixelType.title, color = p.text, textAlign = TextAlign.Center, maxLines = 2)
-                Text(s.artist + (s.year?.let { " · $it" } ?: ""), style = PixelType.body, color = p.textDim)
-                OneLine("YouTube : ${s.youtubeTitle}", PixelType.small, p.textDim, Modifier.padding(top = 4.dp))
-                Spacer(Modifier.height(20.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    PixelButton({ c.discovery.answer(false) }, Modifier.weight(1f), contentPadding = 16.dp) { fg ->
-                        PixelIcon(PixelIcons.Close, size = 18.dp, tint = fg)
-                        Spacer(Modifier.width(10.dp))
-                        Text("NON", style = PixelType.title, color = fg)
-                    }
-                    PixelButton({ c.discovery.answer(true) }, Modifier.weight(1f), selected = true, contentPadding = 16.dp) { fg ->
-                        PixelIcon(PixelIcons.Check, size = 18.dp, tint = fg)
-                        Spacer(Modifier.width(10.dp))
-                        Text("OUI", style = PixelType.title, color = fg)
-                    }
-                }
-                Text("Oui = ajouté à « À télécharger ». Non = ne sera plus proposé.", style = PixelType.small, color = p.textDim,
-                    modifier = Modifier.padding(top = 8.dp), textAlign = TextAlign.Center)
+    val library by c.music.library.collectAsStateWithLifecycle()
+    // filtre d'affichage : ce qui est entre-temps arrivé dans la bibliothèque disparaît
+    val items = remember(st.pool, library) { st.pool.filterNot { c.discovery.isOwned(it) } }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        st.searching -> "Recherche en arrière-plan… (une proposition toutes les ~20 s)"
+                        st.exhausted -> "Toutes tes sources ont été explorées. Nouvelle recherche dans 24 h."
+                        else -> "Réserve pleine. La recherche reprend quand tu réponds."
+                    } + (st.message?.let { "\n$it" } ?: ""),
+                    style = PixelType.small, color = p.textDim, modifier = Modifier.weight(1f),
+                )
+                PixelIconButton(PixelIcons.Refresh, { c.discovery.refresh() }, size = 14.dp, tint = p.textDim)
             }
-            loading -> {
-                Spacer(Modifier.height(24.dp))
-                Mascot(112.dp)
-                Text("Recherche d'albums similaires…", style = PixelType.body, color = p.textDim, modifier = Modifier.padding(top = 12.dp))
-                Text("Deezer (artistes liés) → YouTube (playlists d'albums)", style = PixelType.small, color = p.textDim)
-            }
-            else -> {
-                Spacer(Modifier.height(24.dp))
+        }
+        if (items.isEmpty()) item {
+            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Mascot(96.dp)
-                Text(message ?: "Rien à proposer.", style = PixelType.body, color = p.textDim, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(12.dp))
-                PixelTextButton("Relancer la recherche", { c.discovery.refresh() }, icon = PixelIcons.Refresh)
+                Text(
+                    if (st.searching) "Les premières propositions arrivent…" else "Aucune proposition pour l'instant.",
+                    style = PixelType.body, color = p.textDim, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+        }
+        items(items, key = { it.key }) { s ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpen(s) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RemoteCover(s.coverUrl, s.key, Modifier.size(56.dp), pixels = 24)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    OneLine(s.album, PixelType.body, p.text)
+                    OneLine(s.artist + (s.year?.let { " · $it" } ?: ""), PixelType.bodySmall, p.textDim)
+                    OneLine(s.reason, PixelType.small, p.accent)
+                }
+                PixelIcon(PixelIcons.Next, size = 12.dp, tint = p.textDim)
             }
         }
     }
+}
+
+/** Carte Oui / Non d'une proposition. */
+@Composable
+private fun AnswerDialog(s: Suggestion, onDismiss: () -> Unit, onAnswer: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = { Text(s.reason.uppercase(), style = PixelType.small, color = p.accent) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                RemoteCover(s.coverUrl, s.key, Modifier.fillMaxWidth(0.8f).pixelBox(p.textDim, p.surface, 2.dp).padding(4.dp), pixels = 48)
+                Spacer(Modifier.height(10.dp))
+                Text(s.album, style = PixelType.title, color = p.text, textAlign = TextAlign.Center, maxLines = 2)
+                Text(s.artist + (s.year?.let { " · $it" } ?: ""), style = PixelType.body, color = p.textDim)
+                OneLine("YouTube : ${s.youtubeTitle}", PixelType.small, p.textDim, Modifier.padding(top = 4.dp))
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PixelButton({ onAnswer(false) }, Modifier.weight(1f), contentPadding = 14.dp) { fg ->
+                        PixelIcon(PixelIcons.Close, size = 16.dp, tint = fg)
+                        Spacer(Modifier.width(8.dp))
+                        Text("NON", style = PixelType.title, color = fg)
+                    }
+                    PixelButton({ onAnswer(true) }, Modifier.weight(1f), selected = true, contentPadding = 14.dp) { fg ->
+                        PixelIcon(PixelIcons.Check, size = 16.dp, tint = fg)
+                        Spacer(Modifier.width(8.dp))
+                        Text("OUI", style = PixelType.title, color = fg)
+                    }
+                }
+                Text("Oui = « À télécharger ». Non = plus jamais proposé.", style = PixelType.small, color = p.textDim,
+                    modifier = Modifier.padding(top = 8.dp), textAlign = TextAlign.Center)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { PixelTextButton("Plus tard", onDismiss) },
+    )
 }
 
 @Composable

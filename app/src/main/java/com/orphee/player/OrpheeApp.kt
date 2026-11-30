@@ -25,6 +25,7 @@ class OrpheeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        com.orphee.player.download.DiscoveryWorker.schedule(this)
     }
 }
 
