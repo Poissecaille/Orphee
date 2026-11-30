@@ -24,6 +24,7 @@ class OrpheeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLogger.install(this)
         container = AppContainer(this)
         com.orphee.player.download.DiscoveryWorker.schedule(this)
     }

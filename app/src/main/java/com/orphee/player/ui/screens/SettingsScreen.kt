@@ -189,6 +189,21 @@ fun SettingsScreen(nav: Nav) {
             Spacer(Modifier.height(6.dp))
             PixelTextButton("Motifs et réglages du Glyph", { nav.open(Routes.GLYPH) }, icon = PixelIcons.Glyph)
 
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var crash by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.orphee.player.CrashLogger.read(ctx)) }
+            crash?.let { report ->
+                SectionTitle("Dernier plantage", Modifier.padding(top = 16.dp))
+                Text(report.lines().take(6).joinToString("\n"), style = PixelType.small, color = p.accent,
+                    modifier = Modifier.fillMaxWidth().pixelBox(p.surfaceHigh).padding(8.dp))
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PixelTextButton("Copier le rapport", {
+                        (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Plantage Orphée", report))
+                    }, icon = PixelIcons.Share)
+                    PixelTextButton("Effacer", { com.orphee.player.CrashLogger.clear(ctx); crash = null }, icon = PixelIcons.Close)
+                }
+            }
+
             SectionTitle("À propos", Modifier.padding(top = 16.dp))
             Text("Orphée ${BuildConfigInfo.versionName(c)}\nPolices : Silkscreen & VT323 (SIL OFL).",
                 style = PixelType.bodySmall, color = p.textDim)

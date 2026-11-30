@@ -39,7 +39,8 @@ class ArtistBrowser {
     private val searchCache = ConcurrentHashMap<String, List<DzArtist>>()
     private val albumsCache = ConcurrentHashMap<Long, List<DzRelease>>()
     private val detailCache = ConcurrentHashMap<Long, DzAlbumDetail>()
-    private val quickCache = ConcurrentHashMap<String, YtCandidate?>()
+    private class Box(val value: YtCandidate?)
+    private val quickCache = ConcurrentHashMap<String, Box>()
     private val candidatesCache = ConcurrentHashMap<String, List<YtCandidate>>()
 
     fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
@@ -82,7 +83,7 @@ class ArtistBrowser {
                 it.optString("cover_medium").ifBlank { null },
                 when (it.optString("record_type")) { "ep" -> ReleaseType.EP; "single" -> ReleaseType.SINGLE; "compile" -> ReleaseType.COMPILE; else -> ReleaseType.ALBUM },
             )
-        }.distinctBy { norm(it.title) + it.type }.sortedByDescending { it.year ?: "" }
+        }.distinctBy { norm(it.title) + it.type }.distinctBy { it.id }.sortedByDescending { it.year ?: "" }
         albumsCache[artistId] = list
         return list
     }
@@ -128,11 +129,11 @@ class ArtistBrowser {
     /** Badge de la grille : une seule recherche YouTube, meilleur résultat seulement. */
     suspend fun quickMatch(artist: String, album: String): YtCandidate? {
         val key = norm(artist) + "|" + norm(album)
-        if (quickCache.containsKey(key)) return quickCache[key]
+        quickCache[key]?.let { return it.value }
         val best = runCatching { searchPlaylists(artist, album, 6) }.onFailure { Log.w(TAG, "quick", it) }.getOrDefault(emptyList())
             .map { it to score(it, artist, album) }.filter { it.second > 0 }.maxByOrNull { it.second }?.first
         val c = best?.let { YtCandidate(urlOf(it), it.optString("title"), it.optString("channel"), 0, 0, it.optString("title").startsWith("Album - ", true)) }
-        quickCache[key] = c
+        quickCache[key] = Box(c)
         return c
     }
 
@@ -143,6 +144,7 @@ class ArtistBrowser {
         val wanted = d.tracks.map { norm(it) }
         val found = searchPlaylists(d.artist, d.release.title, 8)
             .map { it to score(it, d.artist, d.release.title) }.filter { it.second > 0 }
+            .distinctBy { urlOf(it.first) }
             .sortedByDescending { it.second }.take(3)
             .map { (e, _) ->
                 val url = urlOf(e)
@@ -151,6 +153,7 @@ class ArtistBrowser {
                 val matched = wanted.count { w -> titles.any { t -> t.contains(w) || (w.length > 4 && w.contains(t)) } }
                 YtCandidate(url, e.optString("title"), e.optString("channel"), titles.size, matched, e.optString("title").startsWith("Album - ", true))
             }
+            .distinctBy { it.url }
             .sortedWith(compareByDescending<YtCandidate> { it.matched }.thenByDescending { it.official })
         candidatesCache[key] = found
         return found

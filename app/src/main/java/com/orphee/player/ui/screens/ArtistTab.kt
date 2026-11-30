@@ -198,7 +198,7 @@ private fun Discography(artist: DzArtist, onBack: () -> Unit, onOpen: (DzRelease
     var types by rememberSaveable { mutableStateOf(setOf(ReleaseType.ALBUM.name, ReleaseType.EP.name)) }
     val badges = remember(artist.id) { mutableStateMapOf<Long, YtCandidate?>() }
     LaunchedEffect(artist.id) { runCatching { c.artistBrowser.releases(artist.id) }.onSuccess { releases = it }.onFailure { error = it.message } }
-    val shown = releases.orEmpty().filter { it.type.name in types }
+    val shown = releases.orEmpty().filter { it.type.name in types }.distinctBy { it.id }
 
     // badges YouTube : un album à la fois, seulement pour ceux affichés et non possédés
     LaunchedEffect(shown.map { it.id }) {
