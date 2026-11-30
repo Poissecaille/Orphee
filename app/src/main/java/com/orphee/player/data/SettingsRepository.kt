@@ -68,6 +68,10 @@ data class AppSettings(
     /** Cible d'égalisation en LUFS (0 = désactivé). */
     val dlLoudness: Int = -14,
     val dlAskMetadata: Boolean = true,
+    /** Canal de mise à jour de yt-dlp : "stable" ou "nightly". */
+    val dlChannel: String = "stable",
+    val dlAutoUpdate: Boolean = true,
+    val dlLastUpdate: Long = 0L,
 )
 
 data class ResumeState(val queueIds: List<Long>, val index: Int, val positionMs: Long)
@@ -94,6 +98,9 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val dlLayout = stringPreferencesKey("dl_layout")
         val dlLoudness = intPreferencesKey("dl_loudness")
         val dlAsk = booleanPreferencesKey("dl_ask")
+        val dlChannel = stringPreferencesKey("dl_channel")
+        val dlAutoUpdate = booleanPreferencesKey("dl_auto_update")
+        val dlLastUpdate = longPreferencesKey("dl_last_update")
         val resumeQueue = stringPreferencesKey("resume_queue")
         val resumeIndex = intPreferencesKey("resume_index")
         val resumePos = longPreferencesKey("resume_pos")
@@ -128,6 +135,9 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             dlLayout = this[Keys.dlLayout]?.let { runCatching { DlLayout.valueOf(it) }.getOrNull() } ?: d.dlLayout,
             dlLoudness = this[Keys.dlLoudness] ?: d.dlLoudness,
             dlAskMetadata = this[Keys.dlAsk] ?: d.dlAskMetadata,
+            dlChannel = this[Keys.dlChannel] ?: d.dlChannel,
+            dlAutoUpdate = this[Keys.dlAutoUpdate] ?: d.dlAutoUpdate,
+            dlLastUpdate = this[Keys.dlLastUpdate] ?: d.dlLastUpdate,
         )
     }
 
@@ -160,6 +170,9 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setDlLayout(v: DlLayout) = edit { it[Keys.dlLayout] = v.name }
     suspend fun setDlLoudness(v: Int) = edit { it[Keys.dlLoudness] = v }
     suspend fun setDlAsk(v: Boolean) = edit { it[Keys.dlAsk] = v }
+    suspend fun setDlChannel(v: String) = edit { it[Keys.dlChannel] = v }
+    suspend fun setDlAutoUpdate(v: Boolean) = edit { it[Keys.dlAutoUpdate] = v }
+    suspend fun setDlLastUpdate(v: Long) = edit { it[Keys.dlLastUpdate] = v }
 
     suspend fun saveResume(state: ResumeState) = edit {
         it[Keys.resumeQueue] = state.queueIds.joinToString(",")

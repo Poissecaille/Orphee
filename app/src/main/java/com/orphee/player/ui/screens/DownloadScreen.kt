@@ -86,7 +86,7 @@ fun DownloadScreen(nav: Nav) {
     // résultat en cours d'édition des métadonnées
     var editing by remember { mutableStateOf<Pair<SearchResult, TrackMeta?>?>(null) }
 
-    LaunchedEffect(Unit) { dl.ensureReady() }
+    LaunchedEffect(Unit) { if (dl.ensureReady()) dl.autoUpdateIfDue() }
 
     fun runSearch() {
         if (query.isBlank()) return
@@ -233,36 +233,45 @@ private fun QueueTab(jobs: List<DownloadJob>) {
                 PixelTextButton("Effacer les terminés", { dl.clearFinished() }, icon = PixelIcons.Close)
             }
         }
-        items(jobs, key = { it.id }) { j ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        OneLine(j.meta?.title ?: j.displayTitle, PixelType.body, p.text)
-                        OneLine(
-                            j.meta?.let { "${it.artist} · ${it.album} · ${it.genre}" } ?: "Métadonnées auto",
-                            PixelType.bodySmall, p.textDim,
-                        )
-                    }
-                    when {
-                        j.status == JobStatus.ERROR || j.status == JobStatus.CANCELED ->
-                            PixelIconButton(PixelIcons.Refresh, { dl.retry(j.id) }, size = 14.dp)
-                        !j.finished -> PixelIconButton(PixelIcons.Close, { dl.cancel(j.id) }, size = 12.dp, tint = p.textDim)
-                        else -> PixelIcon(PixelIcons.Check, size = 16.dp, tint = p.accent)
-                    }
-                }
-                val label = when (j.status) {
-                    JobStatus.DOWNLOADING -> "${j.status.label} ${(j.progress * 100).toInt()}%"
-                    else -> j.status.label
-                }
-                Text(label + (j.message?.let { " — $it" } ?: ""), style = PixelType.bodySmall,
-                    color = if (j.status == JobStatus.ERROR) p.accent else p.textDim)
-                if (!j.finished && j.status != JobStatus.QUEUED) {
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(p.surfaceHigh)) {
-                        Box(Modifier.fillMaxWidth(if (j.status == JobStatus.DOWNLOADING) j.progress else 1f).height(4.dp).background(p.accent))
-                    }
-                }
+        items(jobs, key = { it.id }) { j -> JobCard(j) }
+    }
+}
+
+@Composable
+private fun JobCard(j: DownloadJob) {
+    val dl = LocalContainer.current.downloader
+    val p = LocalPalette.current
+    // étape atteinte au moment de l'échec : déduite du dernier statut connu (message) — sinon la première
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .pixelBox(if (j.status == JobStatus.ERROR) p.accent else p.surfaceHigh, p.surface).padding(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                OneLine(j.meta?.title ?: j.displayTitle, PixelType.body, p.text)
+                OneLine(
+                    j.meta?.let { "${it.artist} · ${it.album} · ${it.genre}" } ?: "Métadonnées auto",
+                    PixelType.bodySmall, p.textDim,
+                )
+            }
+            when {
+                j.status == JobStatus.ERROR || j.status == JobStatus.CANCELED ->
+                    PixelIconButton(PixelIcons.Refresh, { dl.retry(j.id) }, size = 14.dp)
+                !j.finished -> PixelIconButton(PixelIcons.Close, { dl.cancel(j.id) }, size = 12.dp, tint = p.textDim)
+                else -> PixelIcon(PixelIcons.Check, size = 16.dp, tint = p.accent)
             }
         }
+        if (j.status != JobStatus.CANCELED) StageStepper(j)
+        val running = !j.finished && j.status != JobStatus.QUEUED
+        val elapsed = rememberElapsed(j.stageStartedAt, running)
+        val label = when (j.status) {
+            JobStatus.DOWNLOADING -> "${j.status.label} ${(j.progress * 100).toInt()}% · $elapsed"
+            JobStatus.QUEUED, JobStatus.DONE, JobStatus.ERROR, JobStatus.CANCELED -> j.status.label
+            else -> "${j.status.label}… $elapsed"
+        }
+        Text(label + (j.message?.let { " — $it" } ?: ""), style = PixelType.bodySmall,
+            color = if (j.status == JobStatus.ERROR) p.accent else p.textDim, modifier = Modifier.padding(top = 4.dp))
+        if (running) StageBar(j)
     }
 }
 
@@ -318,9 +327,37 @@ private fun OptionsTab() {
             scope.launch { c.settings.setDlAsk(v) }
         }
 
-        SectionTitle("Moteur", Modifier.padding(top = 14.dp))
-        PixelTextButton(if (updating) "Mise à jour…" else "Mettre à jour yt-dlp", { c.downloader.updateEngine() }, icon = PixelIcons.Refresh)
-        Text("À faire si les téléchargements échouent : YouTube change régulièrement.",
+        SectionTitle("Moteur yt-dlp", Modifier.padding(top = 14.dp))
+        val engine by c.downloader.engine.collectAsStateWithLifecycle()
+        val updateMsg by c.downloader.updateMessage.collectAsStateWithLifecycle()
+        Text(
+            "Version : " + when (val e = engine) {
+                is EngineState.Ready -> e.version ?: "?"
+                is EngineState.Failed -> "erreur"
+                else -> "chargement…"
+            },
+            style = PixelType.body, color = p.text,
+        )
+        Text(
+            "Dernière vérification : " + if (s.dlLastUpdate == 0L) "jamais"
+            else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                .format(java.util.Date(s.dlLastUpdate)),
+            style = PixelType.bodySmall, color = p.textDim,
+        )
+        Spacer(Modifier.height(8.dp))
+        Choices(listOf("stable", "nightly"), s.dlChannel, { if (it == "stable") "Stable" else "Nightly (plus récent)" }) { v ->
+            scope.launch { c.settings.setDlChannel(v) }
+        }
+        ToggleRow("Mise à jour automatique", "Vérifie chaque semaine à l'ouverture", s.dlAutoUpdate) { v ->
+            scope.launch { c.settings.setDlAutoUpdate(v) }
+        }
+        PixelTextButton(if (updating) "Mise à jour…" else "Mettre à jour maintenant", { c.downloader.updateEngine() }, icon = PixelIcons.Refresh)
+        if (updating) {
+            Spacer(Modifier.height(6.dp))
+            StageBar(DownloadJob("update", "", "", null, status = JobStatus.CONVERTING))
+        }
+        updateMsg?.let { Text(it, style = PixelType.body, color = if (it.startsWith("Échec")) p.accent else p.text, modifier = Modifier.padding(top = 6.dp)) }
+        Text("YouTube change régulièrement : en cas d'échec des téléchargements, mets à jour (ou essaie le canal Nightly).",
             style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(40.dp))
     }

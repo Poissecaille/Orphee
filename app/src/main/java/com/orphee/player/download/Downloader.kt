@@ -38,6 +38,7 @@ enum class JobStatus(val label: String) {
     ANALYZING("Analyse"),
     DOWNLOADING("Téléchargement"),
     CONVERTING("Conversion + égalisation"),
+    EMBEDDING("Pochette + tags"),
     SAVING("Enregistrement"),
     DONE("Terminé"),
     ERROR("Erreur"),
@@ -54,6 +55,10 @@ data class DownloadJob(
     val status: JobStatus = JobStatus.QUEUED,
     val progress: Float = 0f,
     val message: String? = null,
+    /** Début de l'étape en cours (pour afficher le temps écoulé). */
+    val stageStartedAt: Long = System.currentTimeMillis(),
+    /** Étape pendant laquelle l'erreur est survenue. */
+    val failedStage: JobStatus? = null,
 ) {
     val finished get() = status == JobStatus.DONE || status == JobStatus.ERROR || status == JobStatus.CANCELED
 }
@@ -112,20 +117,47 @@ class Downloader(
         }
     }
 
+    private val _updateMessage = MutableStateFlow<String?>(null)
+    /** Résultat de la dernière mise à jour, affiché dans l'interface. */
+    val updateMessage: StateFlow<String?> = _updateMessage.asStateFlow()
+
     /** Met à jour yt-dlp (YouTube change souvent : à faire en cas d'erreur). */
-    fun updateEngine() {
+    fun updateEngine(automatic: Boolean = false) {
         if (_updating.value) return
         scope.launch {
             _updating.value = true
+            if (!automatic) _updateMessage.value = null
             if (ensureReady()) {
-                withContext(Dispatchers.IO) {
-                    runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE) }
-                        .onFailure { Log.w(TAG, "update", it) }
-                    _engine.value = EngineState.Ready(runCatching { YoutubeDL.getInstance().versionName(context) }.getOrNull())
+                val before = (engine.value as? EngineState.Ready)?.version
+                val channel = if (settings.settings.value.dlChannel == "nightly") YoutubeDL.UpdateChannel._NIGHTLY
+                else YoutubeDL.UpdateChannel._STABLE
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, channel) }
                 }
+                val after = withContext(Dispatchers.IO) { runCatching { YoutubeDL.getInstance().versionName(context) }.getOrNull() }
+                _engine.value = EngineState.Ready(after)
+                result.fold(
+                    onSuccess = { status ->
+                        settings.setDlLastUpdate(System.currentTimeMillis())
+                        _updateMessage.value = when (status) {
+                            YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "Déjà à jour (${after ?: "?"})"
+                            else -> "Mis à jour : ${before ?: "?"} → ${after ?: "?"}"
+                        }
+                    },
+                    onFailure = { e ->
+                        Log.w(TAG, "update", e)
+                        _updateMessage.value = "Échec de la mise à jour : ${e.message?.lines()?.firstOrNull() ?: "réseau ?"}"
+                    },
+                )
             }
             _updating.value = false
         }
+    }
+
+    /** Mise à jour automatique au plus une fois par semaine. */
+    fun autoUpdateIfDue() {
+        val s = settings.settings.value
+        if (s.dlAutoUpdate && System.currentTimeMillis() - s.dlLastUpdate > 7L * 24 * 3600 * 1000) updateEngine(automatic = true)
     }
 
     // ---------------- Recherche ----------------
@@ -201,7 +233,17 @@ class Downloader(
     fun clearFinished() = _jobs.update { list -> list.filterNot { it.finished } }
 
     private fun update(id: String, f: (DownloadJob) -> DownloadJob) =
-        _jobs.update { list -> list.map { if (it.id == id) f(it) else it } }
+        _jobs.update { list ->
+            list.map { old ->
+                if (old.id != id) old else f(old).let { new ->
+                    when {
+                        new.status == old.status -> new
+                        new.status == JobStatus.ERROR -> new.copy(stageStartedAt = System.currentTimeMillis(), failedStage = old.status)
+                        else -> new.copy(stageStartedAt = System.currentTimeMillis(), failedStage = null)
+                    }
+                }
+            }
+        }
 
     private fun startService() {
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
@@ -268,7 +310,9 @@ class Downloader(
 
             YoutubeDL.getInstance().execute(req, job.id) { progress, _, line ->
                 when {
-                    line.contains("[ExtractAudio]") || line.contains("[EmbedThumbnail]") ->
+                    line.contains("[EmbedThumbnail]") ->
+                        update(job.id) { it.copy(status = JobStatus.EMBEDDING, progress = 1f) }
+                    line.contains("[ExtractAudio]") ->
                         update(job.id) { it.copy(status = JobStatus.CONVERTING, progress = 1f) }
                     progress > 0f -> update(job.id) { it.copy(progress = (progress / 100f).coerceIn(0f, 1f)) }
                 }

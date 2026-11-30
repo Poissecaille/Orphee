@@ -24,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import com.orphee.player.ui.screens.CollectionKind
 import com.orphee.player.ui.screens.CollectionScreen
 import com.orphee.player.ui.screens.DownloadScreen
+import com.orphee.player.ui.screens.DownloadStrip
 import com.orphee.player.ui.screens.EqualizerScreen
 import com.orphee.player.ui.screens.LibraryScreen
 import com.orphee.player.ui.screens.MiniPlayer
@@ -92,6 +93,9 @@ fun OrpheeRoot(permissionGranted: Boolean, onRequestPermission: () -> Unit) {
                 composable(Routes.EQUALIZER) { EqualizerScreen(nav) }
                 composable(Routes.SEARCH) { SearchScreen(nav) }
                 composable(Routes.DOWNLOAD) { DownloadScreen(nav) }
+            }
+            if (route != Routes.PLAYER && route != Routes.DOWNLOAD) {
+                DownloadStrip(onOpen = { nav.open(Routes.DOWNLOAD) })
             }
             if (route != Routes.PLAYER) {
                 val container = LocalContainer.current
