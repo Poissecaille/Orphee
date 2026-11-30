@@ -100,10 +100,17 @@ fun DownloadScreen(nav: Nav) {
         }
     }
 
+    /** Lien playlist Orphée pour un résultat issu d'une playlist YouTube (position = ordre d'origine). */
+    fun linkFor(o: SearchOutcome?, r: SearchResult): com.orphee.player.download.PlaylistLink? {
+        o ?: return null
+        val id = dl.playlistFor(o) ?: return null
+        return com.orphee.player.download.PlaylistLink(id, o.playlistTitle ?: "", o.results.indexOf(r))
+    }
+
     fun pick(r: SearchResult) {
         val playlist = outcome?.playlistTitle
         if (!settings.dlAskMetadata) {
-            dl.enqueue(r.url, r.title, null, playlist)
+            dl.enqueue(r.url, r.title, null, playlist, linkFor(outcome, r))
             return
         }
         editing = r to null
@@ -169,10 +176,12 @@ fun DownloadScreen(nav: Nav) {
                                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         OneLine(o.playlistTitle, PixelType.title, p.text)
-                                        Text("${o.results.size} titres · album = nom de la playlist", style = PixelType.bodySmall, color = p.textDim)
+                                        Text("${o.results.size} titres · album = nom de la playlist" +
+                                            if (settings.dlCreatePlaylist) " · playlist Orphée créée" else "",
+                                            style = PixelType.bodySmall, color = p.textDim)
                                     }
                                     PixelTextButton("Tout", {
-                                        o.results.forEach { r -> dl.enqueue(r.url, r.title, null, o.playlistTitle) }
+                                        o.results.forEach { r -> dl.enqueue(r.url, r.title, null, o.playlistTitle, linkFor(o, r)) }
                                         tab = DlTab.QUEUE
                                     }, icon = PixelIcons.Download)
                                 }
@@ -207,7 +216,7 @@ fun DownloadScreen(nav: Nav) {
 
     editing?.let { (r, meta) ->
         MetaDialog(r, meta, onDismiss = { editing = null }) { m ->
-            dl.enqueue(r.url, r.title, m)
+            dl.enqueue(r.url, r.title, m, playlist = linkFor(outcome, r))
             editing = null
         }
     }
@@ -328,6 +337,11 @@ private fun OptionsTab() {
         SectionTitle("Métadonnées", Modifier.padding(top = 14.dp))
         ToggleRow("Vérifier avant de télécharger", "Corrige titre / artiste / album / style", s.dlAskMetadata) { v ->
             scope.launch { c.settings.setDlAsk(v) }
+        }
+
+        SectionTitle("Playlists", Modifier.padding(top = 14.dp))
+        ToggleRow("Créer les playlists", "Une playlist YouTube téléchargée devient une playlist Orphée (même ordre)", s.dlCreatePlaylist) { v ->
+            scope.launch { c.settings.setDlCreatePlaylist(v) }
         }
 
         SectionTitle("Moteur yt-dlp", Modifier.padding(top = 14.dp))

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.orphee.player.data.MusicRepository
+import com.orphee.player.data.PlaylistRepository
 import com.orphee.player.data.SettingsRepository
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -31,7 +32,10 @@ data class SearchResult(
     val durationSec: Int,
 )
 
-data class SearchOutcome(val results: List<SearchResult>, val playlistTitle: String?)
+data class SearchOutcome(val results: List<SearchResult>, val playlistTitle: String?, val playlistUrl: String? = null)
+
+/** Lien vers une playlist Orphée : position du titre dans la playlist YouTube d'origine. */
+data class PlaylistLink(val playlistId: String, val name: String, val index: Int)
 
 enum class JobStatus(val label: String) {
     QUEUED("En attente"),
@@ -52,6 +56,7 @@ data class DownloadJob(
     /** Métadonnées validées ; null = à deviner pendant le traitement. */
     val meta: TrackMeta?,
     val albumOverride: String? = null,
+    val playlist: PlaylistLink? = null,
     val status: JobStatus = JobStatus.QUEUED,
     val progress: Float = 0f,
     val message: String? = null,
@@ -78,8 +83,48 @@ class Downloader(
     private val context: Context,
     private val settings: SettingsRepository,
     private val music: MusicRepository,
+    private val playlists: PlaylistRepository,
     private val scope: CoroutineScope,
 ) {
+    /** Titre terminé en attente d'apparaître dans MediaStore pour être ajouté à sa playlist. */
+    private data class PendingLink(val link: PlaylistLink, val title: String, val artist: String, val savedAt: Long)
+    private val pending = mutableListOf<PendingLink>()
+    /** playlistId → (position YouTube → id du morceau). */
+    private val resolved = HashMap<String, java.util.TreeMap<Int, Long>>()
+
+    init {
+        // Dès que la bibliothèque change, on rattache les nouveaux fichiers à leur playlist
+        scope.launch { music.library.collect { resolveLinks(it) } }
+    }
+
+    private fun resolveLinks(lib: com.orphee.player.data.Library) = synchronized(pending) {
+        if (pending.isEmpty()) return
+        val touched = HashSet<String>()
+        val it = pending.iterator()
+        while (it.hasNext()) {
+            val p = it.next()
+            val track = lib.tracks.filter { t ->
+                t.title.equals(p.title, ignoreCase = true) && t.artist.equals(p.artist, ignoreCase = true) &&
+                    t.dateAdded * 1000 >= p.savedAt - 120_000
+            }.maxByOrNull { t -> t.dateAdded } ?: continue
+            resolved.getOrPut(p.link.playlistId) { java.util.TreeMap() }[p.link.index] = track.id
+            touched += p.link.playlistId
+            it.remove()
+        }
+        for (id in touched) {
+            val ordered = resolved[id]?.values?.toList().orEmpty()
+            val others = playlists.get(id)?.trackIds.orEmpty().filterNot { it in ordered }
+            playlists.setTracks(id, ordered + others)
+        }
+    }
+
+    /** Prépare (ou retrouve) la playlist Orphée correspondant à une playlist YouTube. */
+    fun playlistFor(outcome: SearchOutcome): String? {
+        if (!settings.settings.value.dlCreatePlaylist) return null
+        val title = outcome.playlistTitle ?: return null
+        return playlists.findOrCreateForSource(outcome.playlistUrl ?: title, title)
+    }
+
     private val _engine = MutableStateFlow<EngineState>(EngineState.Idle)
     val engine: StateFlow<EngineState> = _engine.asStateFlow()
     private val _updating = MutableStateFlow(false)
@@ -181,7 +226,9 @@ class Downloader(
                     SearchOutcome(listOf(json.toResult(q)), null)
                 } else {
                     val list = (0 until entries.length()).mapNotNull { i -> entries.optJSONObject(i)?.toResult(null) }
-                    SearchOutcome(list, if (isUrl(q)) json.optString("title").takeIf { it.isNotBlank() } else null)
+                    val plTitle = if (isUrl(q)) json.optString("title").takeIf { it.isNotBlank() } else null
+                    val plUrl = if (plTitle != null) json.optString("webpage_url").ifBlank { q } else null
+                    SearchOutcome(list, plTitle, plUrl)
                 }
             }
         }
@@ -214,8 +261,8 @@ class Downloader(
 
     // ---------------- File de téléchargement ----------------
 
-    fun enqueue(url: String, title: String, meta: TrackMeta?, albumOverride: String? = null) {
-        val job = DownloadJob(UUID.randomUUID().toString(), url, title, meta, albumOverride)
+    fun enqueue(url: String, title: String, meta: TrackMeta?, albumOverride: String? = null, playlist: PlaylistLink? = null) {
+        val job = DownloadJob(UUID.randomUUID().toString(), url, title, meta, albumOverride, playlist)
         _jobs.update { it + job }
         startService()
     }
@@ -324,7 +371,14 @@ class Downloader(
                 ?: error("Fichier MP3 introuvable après conversion")
             update(job.id) { it.copy(status = JobStatus.SAVING) }; tick()
             val where = saver.save(mp3, meta, s.dlLayout, s.dlFolderUri)
-            update(job.id) { it.copy(status = JobStatus.DONE, progress = 1f, message = where) }
+            job.playlist?.let { link ->
+                synchronized(pending) { pending += PendingLink(link, meta.title, meta.artist, System.currentTimeMillis()) }
+            }
+            update(job.id) {
+                it.copy(status = JobStatus.DONE, progress = 1f,
+                    message = where + (job.playlist?.let { l -> " · playlist « ${l.name} »" } ?: ""))
+            }
+            withContext(Dispatchers.Main) { music.reload() }
         } catch (e: YoutubeDL.CanceledException) {
             update(job.id) { it.copy(status = JobStatus.CANCELED, message = null) }
         } catch (e: Exception) {

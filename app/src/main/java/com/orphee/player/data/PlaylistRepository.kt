@@ -13,7 +13,8 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-data class Playlist(val id: String, val name: String, val trackIds: List<Long>)
+/** [source] = URL de la playlist YouTube d'origine, pour les playlists créées par le téléchargeur. */
+data class Playlist(val id: String, val name: String, val trackIds: List<Long>, val source: String? = null)
 
 /** Playlists stockées en JSON dans le stockage privé de l'app. "Favoris" est toujours présente. */
 class PlaylistRepository(context: Context, private val scope: CoroutineScope) {
@@ -33,6 +34,20 @@ class PlaylistRepository(context: Context, private val scope: CoroutineScope) {
         update { it + Playlist(id, name.ifBlank { "Playlist" }, emptyList()) }
         return id
     }
+
+    /** Playlist liée à une playlist YouTube : réutilisée si on retélécharge la même source. */
+    fun findOrCreateForSource(source: String, name: String): String {
+        _playlists.value.firstOrNull { it.source == source }?.let { return it.id }
+        val id = UUID.randomUUID().toString()
+        update { it + Playlist(id, name.ifBlank { "Playlist YouTube" }, emptyList(), source) }
+        return id
+    }
+
+    fun setTracks(id: String, trackIds: List<Long>) = update { list ->
+        list.map { if (it.id == id) it.copy(trackIds = trackIds.distinct()) else it }
+    }
+
+    fun get(id: String) = _playlists.value.firstOrNull { it.id == id }
 
     fun rename(id: String, name: String) = update { list -> list.map { if (it.id == id) it.copy(name = name) else it } }
     fun delete(id: String) { if (id != FAVORITES_ID) update { list -> list.filterNot { it.id == id } } }
@@ -70,7 +85,8 @@ class PlaylistRepository(context: Context, private val scope: CoroutineScope) {
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val ids = o.getJSONArray("tracks")
-            Playlist(o.getString("id"), o.getString("name"), (0 until ids.length()).map { ids.getLong(it) })
+            Playlist(o.getString("id"), o.getString("name"), (0 until ids.length()).map { ids.getLong(it) },
+                o.optString("source").takeIf { it.isNotBlank() })
         }
     }
 
@@ -78,7 +94,9 @@ class PlaylistRepository(context: Context, private val scope: CoroutineScope) {
     private fun write(list: List<Playlist>) {
         val arr = JSONArray()
         list.forEach { p ->
-            arr.put(JSONObject().put("id", p.id).put("name", p.name).put("tracks", JSONArray(p.trackIds)))
+            val o = JSONObject().put("id", p.id).put("name", p.name).put("tracks", JSONArray(p.trackIds))
+            if (p.source != null) o.put("source", p.source)
+            arr.put(o)
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(arr.toString())

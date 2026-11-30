@@ -35,7 +35,7 @@ class AppContainer(app: Application) {
     val glyph = GlyphController(app, analyzer, settings, scope)
     val player = PlayerConnection(app, scope)
     val artLoader = ArtLoader(app)
-    val downloader = Downloader(app, settings, music, scope)
+    val downloader = Downloader(app, settings, music, playlists, scope)
     val versionName: String = runCatching {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
     }.getOrNull().orEmpty()

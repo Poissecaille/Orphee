@@ -191,7 +191,7 @@ private fun PlaylistsTab(nav: Nav) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     OneLine(pl.name, PixelType.body, p.text)
-                    OneLine("${pl.trackIds.size} titres", PixelType.bodySmall, p.textDim)
+                    OneLine("${pl.trackIds.size} titres" + if (pl.source != null) " · YouTube" else "", PixelType.bodySmall, p.textDim)
                 }
             }
         }
