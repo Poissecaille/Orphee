@@ -117,6 +117,9 @@ fun DriveScreen(nav: Nav) {
             ToggleRow("Seulement les téléchargements", "Sinon : toute la bibliothèque locale", s.driveOnlyDownloads) { v ->
                 scope.launch { c.settings.setDriveOnlyDownloads(v) }
             }
+            ToggleRow("Paroles avec les musiques", "Envoie un fichier .lrc à côté de chaque titre qui a des paroles (fichier ou préchargées)", s.driveSyncLyrics) { v ->
+                scope.launch { c.settings.setDriveSyncLyrics(v) }
+            }
             ToggleRow("Synchro automatique", "Envoie les nouveaux titres après chaque série de téléchargements", s.driveAutoSync) { v ->
                 scope.launch { c.settings.setDriveAutoSync(v) }
             }
@@ -128,6 +131,7 @@ fun DriveScreen(nav: Nav) {
                 Column(Modifier.padding(top = 8.dp).fillMaxWidth().pixelBox(p.surfaceHigh, p.surface).padding(10.dp)) {
                     if (sync.total > 0) {
                         Text("${sync.done}/${sync.total} · ${sync.uploaded} envoyé(s) · ${sync.skipped} déjà présent(s)" +
+                            (if (sync.lyricsUploaded > 0) " · ${sync.lyricsUploaded} .lrc" else "") +
                             if (sync.errors > 0) " · ${sync.errors} erreur(s)" else "", style = PixelType.body, color = p.text)
                         Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).background(p.surfaceHigh)) {
                             Box(Modifier.fillMaxWidth(sync.done.toFloat() / sync.total).height(6.dp).background(p.accent))

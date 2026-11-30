@@ -43,6 +43,16 @@ class LyricsRepository(private val context: Context) {
 
     fun forget(track: Track) { File(dir, "${track.id}.json").delete() }
 
+    /** Paroles disponibles sans réseau : fichier, sinon cache. */
+    suspend fun local(track: Track): Lyrics? = withContext(Dispatchers.IO) {
+        EmbeddedLyrics.read(context, track.uri, track.displayName)
+            ?: File(dir, "${track.id}.json").takeIf { it.exists() }?.let { runCatching { fromJson(JSONObject(it.readText())) }.getOrNull() }
+    }
+
+    /** Déjà traité (paroles en cache, ou absence déjà constatée) ? */
+    fun isCached(track: Track) = File(dir, "${track.id}.json").exists()
+
+
     private fun fetch(t: Track): Lyrics? = fetch(t.artist, t.title, t.album, t.durationMs)
 
     /** Recherche LRCLIB (bloquant) : utilisée aussi par le téléchargeur pour intégrer les paroles au MP3. */
@@ -105,6 +115,16 @@ class LyricsRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "OrpheeLyrics"
+
+        /** Paroles → texte .lrc (horodaté si synchronisé, sinon texte brut). */
+        fun toLrc(l: Lyrics, track: Track): String = buildString {
+            append("[ar:${track.artist}]\n[ti:${track.title}]\n[al:${track.album}]\n")
+            val synced = l.synced
+            if (!synced.isNullOrEmpty()) synced.forEach { (t, line) ->
+                append("[%02d:%02d.%02d]%s\n".format(t / 60_000, (t / 1000) % 60, (t % 1000) / 10, line))
+            } else append(l.plain.orEmpty())
+        }
+
         private val tag = Regex("\\[(\\d+):(\\d{2})(?:[.:](\\d{1,3}))?]")
 
         /** Format LRC : [mm:ss.xx] texte (plusieurs horodatages possibles par ligne). */

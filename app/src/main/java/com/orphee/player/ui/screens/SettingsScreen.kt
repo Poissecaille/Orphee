@@ -161,6 +161,23 @@ fun SettingsScreen(nav: Nav) {
             Label("Synchro image / son")
             Choices(listOf(0, 100, 150, 250, 400), s.visualizerLatencyMs, { "${it}ms" }) { v -> scope.launch { c.settings.setLatency(v) } }
 
+            SectionTitle("Paroles", Modifier.padding(top = 16.dp))
+            val preload by c.lyricsPreloader.state.collectAsStateWithLifecycle()
+            ToggleRow("Recherche en ligne (LRCLIB)", "Artiste, titre, album et durée envoyés quand le fichier n'a pas de paroles", s.lyricsOnline) { v ->
+                scope.launch { c.settings.setLyricsOnline(v) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!preload.running) PixelTextButton("Précharger toute la bibliothèque", { c.lyricsPreloader.start(library.tracks) }, icon = PixelIcons.Lyrics)
+                else PixelTextButton("Arrêter", { c.lyricsPreloader.cancel() }, icon = PixelIcons.Close)
+            }
+            if (preload.total > 0) Text(
+                "${preload.done}/${preload.total} · ${preload.found} trouvée(s) · ${preload.skipped} déjà disponible(s)" +
+                    (preload.current?.let { "\n♪ $it" } ?: if (!preload.running) " · terminé" else ""),
+                style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 4.dp),
+            )
+            Text("Les paroles préchargées restent disponibles hors ligne. Tu peux aussi précharger une sélection (appui long → Paroles).",
+                style = PixelType.bodySmall, color = p.textDim)
+
             SectionTitle("Google Drive", Modifier.padding(top = 16.dp))
             Text(s.driveRootPath?.let { "Mon Drive$it" } ?: "Non configuré", style = PixelType.body, color = p.text)
             Spacer(Modifier.height(6.dp))

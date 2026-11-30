@@ -325,6 +325,7 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
             PixelTextButton("Playlist", { addDialog = true }, icon = PixelIcons.Plus)
             PixelTextButton("Style", { genreDialog = true }, icon = PixelIcons.Tag)
             PixelTextButton("Artiste/Album", { metaDialog = true }, icon = PixelIcons.Person)
+            PixelTextButton("Paroles", { c.lyricsPreloader.start(tracks()); onClear() }, icon = PixelIcons.Lyrics)
             PixelIconButton(PixelIcons.Play, { c.player.play(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Next, { c.player.playNext(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Queue, { c.player.enqueue(tracks()); onClear() }, size = 18.dp)

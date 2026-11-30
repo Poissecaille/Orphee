@@ -78,7 +78,8 @@ class DriveApi(private val tokenProvider: () -> String) {
 
     fun uploadText(name: String, parent: String, text: String) {
         val bytes = text.toByteArray()
-        upload(name, parent, "application/json", bytes.size.toLong(), bytes.inputStream())
+        val mime = if (name.endsWith(".json")) "application/json" else "text/plain"
+        upload(name, parent, mime, bytes.size.toLong(), bytes.inputStream())
     }
 
     fun downloadText(fileId: String): String = open("https://www.googleapis.com/drive/v3/files/${enc(fileId)}?alt=media").readOk()

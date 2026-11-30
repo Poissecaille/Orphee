@@ -90,6 +90,8 @@ data class AppSettings(
     val driveAccount: String? = null,
     val driveAutoSync: Boolean = false,
     val driveOnlyDownloads: Boolean = false,
+    /** Envoie aussi un .lrc à côté de chaque musique qui a des paroles. */
+    val driveSyncLyrics: Boolean = true,
     val driveLastSync: Long = 0L,
     /** Canal de mise à jour de yt-dlp : "stable" ou "nightly". */
     val dlChannel: String = "stable",
@@ -136,6 +138,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val driveAccount = stringPreferencesKey("drive_account")
         val driveAuto = booleanPreferencesKey("drive_auto")
         val driveOnlyDl = booleanPreferencesKey("drive_only_dl")
+        val driveLyrics = booleanPreferencesKey("drive_lyrics")
         val driveLastSync = longPreferencesKey("drive_last_sync")
         val dlChannel = stringPreferencesKey("dl_channel")
         val dlAutoUpdate = booleanPreferencesKey("dl_auto_update")
@@ -189,6 +192,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             driveAccount = this[Keys.driveAccount],
             driveAutoSync = this[Keys.driveAuto] ?: d.driveAutoSync,
             driveOnlyDownloads = this[Keys.driveOnlyDl] ?: d.driveOnlyDownloads,
+            driveSyncLyrics = this[Keys.driveLyrics] ?: d.driveSyncLyrics,
             driveLastSync = this[Keys.driveLastSync] ?: d.driveLastSync,
             dlChannel = this[Keys.dlChannel] ?: d.dlChannel,
             dlAutoUpdate = this[Keys.dlAutoUpdate] ?: d.dlAutoUpdate,
@@ -242,6 +246,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setDriveAccount(v: String?) = edit { if (v == null) it.remove(Keys.driveAccount) else it[Keys.driveAccount] = v }
     suspend fun setDriveAutoSync(v: Boolean) = edit { it[Keys.driveAuto] = v }
     suspend fun setDriveOnlyDownloads(v: Boolean) = edit { it[Keys.driveOnlyDl] = v }
+    suspend fun setDriveSyncLyrics(v: Boolean) = edit { it[Keys.driveLyrics] = v }
     suspend fun setDriveLastSync(v: Long) = edit { it[Keys.driveLastSync] = v }
     suspend fun setDlChannel(v: String) = edit { it[Keys.dlChannel] = v }
     suspend fun setDlAutoUpdate(v: Boolean) = edit { it[Keys.dlAutoUpdate] = v }

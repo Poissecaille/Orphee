@@ -31,6 +31,7 @@ data class SyncState(
     val uploaded: Int = 0,
     val skipped: Int = 0,
     val errors: Int = 0,
+    val lyricsUploaded: Int = 0,
     val current: String? = null,
     val message: String? = null,
 )
@@ -44,6 +45,7 @@ class DriveSync(
     private val settings: SettingsRepository,
     private val music: MusicRepository,
     private val scope: CoroutineScope,
+    private val lyrics: com.orphee.player.lyrics.LyricsRepository,
 ) {
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state.asStateFlow()
@@ -157,6 +159,20 @@ class DriveSync(
                         filesCache[folderId] = existing + (t.displayName to t.sizeBytes)
                         st = st.copy(done = st.done + 1, uploaded = st.uploaded + 1)
                     }
+                    // paroles : fichier .lrc du même nom, à côté de la musique
+                    if (s.driveSyncLyrics) {
+                        val lrcName = t.displayName.substringBeforeLast('.') + ".lrc"
+                        val files = filesCache[folderId].orEmpty()
+                        if (lrcName !in files) {
+                            lyrics.local(t)?.let { l ->
+                                withContext(Dispatchers.IO) {
+                                    drive.uploadText(lrcName, folderId, com.orphee.player.lyrics.LyricsRepository.toLrc(l, t))
+                                }
+                                filesCache[folderId] = files + (lrcName to 0L)
+                                st = st.copy(lyricsUploaded = st.lyricsUploaded + 1)
+                            }
+                        }
+                    }
                 } catch (e: DriveAuthException) {
                     throw e
                 } catch (e: Exception) {
@@ -168,6 +184,7 @@ class DriveSync(
             settings.setDriveLastSync(System.currentTimeMillis())
             emit(st.copy(running = false, current = null,
                 message = "Terminé : ${st.uploaded} envoyé(s), ${st.skipped} déjà présent(s)" +
+                    (if (st.lyricsUploaded > 0) ", ${st.lyricsUploaded} fichier(s) de paroles" else "") +
                     if (st.errors > 0) ", ${st.errors} erreur(s)" else ""), onProgress)
         } catch (e: Exception) {
             Log.e(TAG, "sync", e)
