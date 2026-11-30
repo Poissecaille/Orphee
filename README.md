@@ -34,5 +34,5 @@ adb shell settings put global nt_glyph_interface_debug_enable 1
 ## Technique
 
 Kotlin, Jetpack Compose, Media3 (ExoPlayer + MediaSessionService), DataStore. minSdk 33 (Android 13+), targetSdk 35.
-Les icônes d'interface sont dessinées en pixel art dans le code (`ui/components/PixelIcons.kt`) ; l'icône de l'app, les pochettes par défaut, la mascotte, le décor et les illustrations d'états vides sont générés avec PixelLab (`docs/pixellab-assets.md`).
+Les icônes d'interface sont dessinées en pixel art dans le code (`ui/components/PixelIcons.kt`) ; l'icône de l'app (cassette), les pochettes par défaut, la mascotte, le décor et les illustrations d'états vides sont générés avec PixelLab (`docs/pixellab-assets.md`).
 Polices : Silkscreen et VT323 (SIL Open Font License, voir `licenses/`).
