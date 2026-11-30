@@ -27,6 +27,7 @@ import com.orphee.player.ui.screens.DownloadScreen
 import com.orphee.player.ui.screens.DownloadStrip
 import com.orphee.player.ui.screens.EqualizerScreen
 import com.orphee.player.ui.screens.GlyphScreen
+import com.orphee.player.ui.screens.HomeScreen
 import com.orphee.player.ui.screens.LibraryScreen
 import com.orphee.player.ui.screens.MiniPlayer
 import com.orphee.player.ui.screens.NowPlayingScreen
@@ -46,6 +47,7 @@ object Routes {
     const val SEARCH = "search"
     const val DOWNLOAD = "download"
     const val GLYPH = "glyph"
+    const val HOME = "home"
     fun collection(kind: CollectionKind, key: String) = "collection/${kind.name}/${Uri.encode(key)}"
 }
 
@@ -102,6 +104,7 @@ fun OrpheeRoot(permissionGranted: Boolean, onRequestPermission: () -> Unit) {
                 composable(Routes.SEARCH) { SearchScreen(nav) }
                 composable(Routes.DOWNLOAD) { DownloadScreen(nav) }
                 composable(Routes.GLYPH) { GlyphScreen(nav) }
+                composable(Routes.HOME) { HomeScreen(nav) }
             }
             if (route != Routes.PLAYER && route != Routes.DOWNLOAD) {
                 DownloadStrip(onOpen = { nav.open(Routes.DOWNLOAD) })

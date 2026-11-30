@@ -46,6 +46,24 @@ class PlaybackService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private var restored = false
 
+    // Séance d'écoute en cours (pour l'historique)
+    private var segId: Long? = null
+    private var segStartElapsed = 0L
+    private var segStartWall = 0L
+
+    private fun startSegment() {
+        if (!player.isPlaying) return
+        segId = player.currentMediaItem?.mediaId?.toLongOrNull()
+        segStartElapsed = android.os.SystemClock.elapsedRealtime()
+        segStartWall = System.currentTimeMillis()
+    }
+
+    private fun endSegment() {
+        val id = segId ?: return
+        container.history.record(id, segStartWall, android.os.SystemClock.elapsedRealtime() - segStartElapsed)
+        segId = null
+    }
+
     private val saveTick = object : Runnable {
         override fun run() {
             saveState()
@@ -97,6 +115,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 c.glyph.setPlaying(isPlaying)
+                if (isPlaying) startSegment() else endSegment()
                 if (isPlaying) {
                     handler.removeCallbacks(saveTick)
                     handler.post(saveTick)
@@ -106,7 +125,11 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = saveState()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                endSegment()
+                startSegment()
+                saveState()
+            }
         })
 
         val openApp = PendingIntent.getActivity(
@@ -196,6 +219,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        endSegment()
         handler.removeCallbacks(saveTick)
         saveState()
         container.glyph.setPlaying(false)

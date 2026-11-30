@@ -6,6 +6,7 @@ import com.orphee.player.audio.EqualizerController
 import com.orphee.player.data.ArtLoader
 import com.orphee.player.data.GenreOverrides
 import com.orphee.player.data.MusicRepository
+import com.orphee.player.data.PlayHistory
 import com.orphee.player.data.PlaylistRepository
 import com.orphee.player.data.SettingsRepository
 import com.orphee.player.download.Downloader
@@ -32,6 +33,7 @@ class AppContainer(app: Application) {
     val genreOverrides = GenreOverrides(app, scope)
     val music = MusicRepository(app, settings, scope, genreOverrides)
     val playlists = PlaylistRepository(app, scope)
+    val history = PlayHistory(app, scope)
     val analyzer = AudioAnalyzer()
     val equalizer = EqualizerController(settings, scope)
     val glyph = GlyphController(app, analyzer, settings, scope)

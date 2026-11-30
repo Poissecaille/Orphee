@@ -75,9 +75,11 @@ fun LibraryScreen(nav: Nav) {
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("ORPHÉE", style = PixelType.display, color = p.text)
-            Spacer(Modifier.width(6.dp))
-            Box(Modifier.size(8.dp).background(p.accent))
+            Row(Modifier.clickable { nav.open(Routes.HOME) }, verticalAlignment = Alignment.CenterVertically) {
+                Text("ORPHÉE", style = PixelType.display, color = p.text)
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.size(8.dp).background(p.accent))
+            }
             Spacer(Modifier.weight(1f))
             val jobs by c.downloader.jobs.collectAsStateWithLifecycle()
             Box {
