@@ -32,7 +32,13 @@ data class SearchResult(
     val durationSec: Int,
 )
 
-data class SearchOutcome(val results: List<SearchResult>, val playlistTitle: String?, val playlistUrl: String? = null)
+data class SearchOutcome(
+    val results: List<SearchResult>,
+    val playlistTitle: String?,
+    val playlistUrl: String? = null,
+    /** Chaîne qui publie la playlist (suggestion d'artiste commun). */
+    val playlistChannel: String? = null,
+)
 
 /** Lien vers une playlist Orphée : position du titre dans la playlist YouTube d'origine. */
 data class PlaylistLink(val playlistId: String, val name: String, val index: Int)
@@ -57,6 +63,8 @@ data class DownloadJob(
     val meta: TrackMeta?,
     val albumOverride: String? = null,
     val playlist: PlaylistLink? = null,
+    /** Artiste commun imposé (conversion d'une playlist entière). */
+    val forcedArtist: String? = null,
     val status: JobStatus = JobStatus.QUEUED,
     val progress: Float = 0f,
     val message: String? = null,
@@ -228,7 +236,9 @@ class Downloader(
                     val list = (0 until entries.length()).mapNotNull { i -> entries.optJSONObject(i)?.toResult(null) }
                     val plTitle = if (isUrl(q)) json.optString("title").takeIf { it.isNotBlank() } else null
                     val plUrl = if (plTitle != null) json.optString("webpage_url").ifBlank { q } else null
-                    SearchOutcome(list, plTitle, plUrl)
+                    val plChannel = (json.optString("channel").ifBlank { json.optString("uploader") })
+                        .removeSuffix(" - Topic").trim().takeIf { it.isNotBlank() }
+                    SearchOutcome(list, plTitle, plUrl, plChannel)
                 }
             }
         }
@@ -254,6 +264,22 @@ class Downloader(
         }
     }
 
+    /**
+     * Playlist convertie en bloc : artiste commun, album = nom de la playlist,
+     * l'artiste détecté est conservé en préfixe du titre (« Wardruna – Helvegen »).
+     */
+    private fun unify(g: TrackMeta, forced: String, job: DownloadJob): TrackMeta {
+        val original = g.artist.trim()
+        val keep = original.isNotBlank() && !original.equals(forced, true) && original != "Artiste inconnu" &&
+            !g.title.startsWith("$original ", ignoreCase = true)
+        return g.copy(
+            artist = forced,
+            title = if (keep) "$original – ${g.title}" else g.title,
+            album = job.albumOverride ?: g.album,
+            trackNumber = job.playlist?.let { it.index + 1 } ?: g.trackNumber,
+        )
+    }
+
     /** Complète le style via iTunes / Deezer si rien n'a été trouvé localement. */
     private fun withOnlineGenre(meta: TrackMeta): TrackMeta {
         if (meta.genre != MetadataGuesser.UNKNOWN_GENRE || !settings.settings.value.dlOnlineGenre) return meta
@@ -267,8 +293,11 @@ class Downloader(
 
     // ---------------- File de téléchargement ----------------
 
-    fun enqueue(url: String, title: String, meta: TrackMeta?, albumOverride: String? = null, playlist: PlaylistLink? = null) {
-        val job = DownloadJob(UUID.randomUUID().toString(), url, title, meta, albumOverride, playlist)
+    fun enqueue(
+        url: String, title: String, meta: TrackMeta?, albumOverride: String? = null,
+        playlist: PlaylistLink? = null, forcedArtist: String? = null,
+    ) {
+        val job = DownloadJob(UUID.randomUUID().toString(), url, title, meta, albumOverride, playlist, forcedArtist)
         _jobs.update { it + job }
         startService()
     }
@@ -330,6 +359,7 @@ class Downloader(
             val meta: TrackMeta = job.meta ?: run {
                 update(job.id) { it.copy(status = JobStatus.ANALYZING) }; tick()
                 val guessed = withOnlineGenre(MetadataGuesser.guess(fetchInfo(job.url), job.albumOverride, music.library.value))
+                    .let { g -> job.forcedArtist?.let { forced -> unify(g, forced, job) } ?: g }
                 update(job.id) { it.copy(meta = guessed) }
                 guessed
             }

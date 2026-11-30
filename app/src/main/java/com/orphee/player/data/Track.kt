@@ -23,6 +23,8 @@ data class Track(
     /** Nom du fichier (ex. « 01 Titre.mp3 »), pour la synchronisation. */
     val displayName: String = "",
     val sizeBytes: Long = 0,
+    /** Clé de regroupement en album (= albumId, ou clé synthétique si l'album a été renommé dans l'app). */
+    val albumKey: Long = albumId,
 ) {
     val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
     val albumArtUri: Uri get() = ContentUris.withAppendedId(ALBUM_ART, albumId)

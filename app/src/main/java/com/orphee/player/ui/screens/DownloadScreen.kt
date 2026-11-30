@@ -85,6 +85,7 @@ fun DownloadScreen(nav: Nav) {
     var error by remember { mutableStateOf<String?>(null) }
     // résultat en cours d'édition des métadonnées
     var editing by remember { mutableStateOf<Pair<SearchResult, TrackMeta?>?>(null) }
+    var batch by remember { mutableStateOf<SearchOutcome?>(null) }
 
     LaunchedEffect(Unit) { if (dl.ensureReady()) dl.autoUpdateIfDue() }
 
@@ -180,10 +181,7 @@ fun DownloadScreen(nav: Nav) {
                                             if (settings.dlCreatePlaylist) " · playlist Orphée créée" else "",
                                             style = PixelType.bodySmall, color = p.textDim)
                                     }
-                                    PixelTextButton("Tout", {
-                                        o.results.forEach { r -> dl.enqueue(r.url, r.title, null, o.playlistTitle, linkFor(o, r)) }
-                                        tab = DlTab.QUEUE
-                                    }, icon = PixelIcons.Download)
+                                    PixelTextButton("Tout", { batch = o }, icon = PixelIcons.Download)
                                 }
                             }
                             items(o.results, key = { it.url }) { r ->
@@ -211,6 +209,23 @@ fun DownloadScreen(nav: Nav) {
             }
             DlTab.QUEUE -> QueueTab(jobs)
             DlTab.OPTIONS -> OptionsTab { nav.open(com.orphee.player.ui.Routes.DRIVE) }
+        }
+    }
+
+    batch?.let { o ->
+        val suggested = o.playlistChannel
+            ?: o.results.map { it.channel.removeSuffix(" - Topic") }.filter { it.isNotBlank() }
+                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+            ?: o.playlistTitle.orEmpty()
+        PlaylistBatchDialog(
+            playlistTitle = o.playlistTitle.orEmpty(),
+            count = o.results.size,
+            suggestedArtist = suggested,
+            onDismiss = { batch = null },
+        ) { artist, album ->
+            o.results.forEach { r -> dl.enqueue(r.url, r.title, null, album, linkFor(o, r), forcedArtist = artist) }
+            batch = null
+            tab = DlTab.QUEUE
         }
     }
 

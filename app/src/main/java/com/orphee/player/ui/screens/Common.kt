@@ -2,6 +2,8 @@ package com.orphee.player.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -107,6 +109,7 @@ fun TrackRow(
     var menu by remember { mutableStateOf(false) }
     var addDialog by remember { mutableStateOf(false) }
     var genreDialog by remember { mutableStateOf(false) }
+    var metaDialog by remember { mutableStateOf(false) }
 
     Row(
         Modifier
@@ -148,11 +151,13 @@ fun TrackRow(
                 playlistId = playlistId,
                 onAddToPlaylist = { addDialog = true },
                 onChangeGenre = { genreDialog = true },
+                onChangeMeta = { metaDialog = true },
             )
         }
     }
     if (addDialog) AddToPlaylistDialog(listOf(track)) { addDialog = false }
     if (genreDialog) GenreDialog(listOf(track)) { genreDialog = false }
+    if (metaDialog) MetaEditDialog(listOf(track)) { metaDialog = false }
 }
 
 @Composable
@@ -164,6 +169,7 @@ fun TrackMenu(
     playlistId: String?,
     onAddToPlaylist: () -> Unit,
     onChangeGenre: () -> Unit = {},
+    onChangeMeta: () -> Unit = {},
 ) {
     val c = LocalContainer.current
     val p = LocalPalette.current
@@ -172,12 +178,13 @@ fun TrackMenu(
         MenuItem("Ajouter à la file", PixelIcons.Queue, onDismiss) { c.player.enqueue(listOf(track)) }
         MenuItem("Ajouter à une playlist", PixelIcons.Playlist, onDismiss, onAddToPlaylist)
         MenuItem("Changer le style (${track.genre})", PixelIcons.Star, onDismiss, onChangeGenre)
+        MenuItem("Artiste / album…", PixelIcons.Person, onDismiss, onChangeMeta)
         val fav = c.playlists.isFavorite(track.id)
         MenuItem(if (fav) "Retirer des favoris" else "Ajouter aux favoris", if (fav) PixelIcons.HeartOutline else PixelIcons.Heart, onDismiss) {
             c.playlists.toggleFavorite(track.id)
         }
         if (nav != null) {
-            MenuItem("Voir l'album", PixelIcons.Disc, onDismiss) { nav.collection(CollectionKind.ALBUM, track.albumId.toString()) }
+            MenuItem("Voir l'album", PixelIcons.Disc, onDismiss) { nav.collection(CollectionKind.ALBUM, track.albumKey.toString()) }
             MenuItem("Voir l'artiste", PixelIcons.Person, onDismiss) { nav.collection(CollectionKind.ARTIST, track.artist) }
         }
         if (playlistId != null) {
@@ -298,8 +305,10 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
     val p = LocalPalette.current
     var addDialog by remember { mutableStateOf(false) }
     var genreDialog by remember { mutableStateOf(false) }
+    var metaDialog by remember { mutableStateOf(false) }
     if (addDialog) AddToPlaylistDialog(tracks()) { addDialog = false; onClear() }
     if (genreDialog) GenreDialog(tracks()) { genreDialog = false; onClear() }
+    if (metaDialog) MetaEditDialog(tracks()) { metaDialog = false; onClear() }
     androidx.activity.compose.BackHandler(onBack = onClear)
     Column(Modifier.fillMaxWidth().background(p.surface).pixelBox(p.accent).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,9 +317,14 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
             Text("$count $label · $n titres", style = PixelType.label, color = p.text, modifier = Modifier.weight(1f))
             if (onSelectAll != null) PixelTextButton("Tout", onSelectAll)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             PixelTextButton("Playlist", { addDialog = true }, icon = PixelIcons.Plus)
             PixelTextButton("Style", { genreDialog = true }, icon = PixelIcons.Star)
+            PixelTextButton("Artiste/Album", { metaDialog = true }, icon = PixelIcons.Person)
             PixelIconButton(PixelIcons.Play, { c.player.play(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Next, { c.player.playNext(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Queue, { c.player.enqueue(tracks()); onClear() }, size = 18.dp)

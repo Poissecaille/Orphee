@@ -38,13 +38,13 @@ data class Library(
     companion object {
         fun build(tracks: List<Track>): Library {
             val sorted = tracks.sortedBy { it.title.lowercase() }
-            val albums = tracks.groupBy { it.albumId }.map { (id, t) ->
+            val albums = tracks.groupBy { it.albumKey }.map { (id, t) ->
                 val ordered = t.sortedWith(compareBy({ it.trackNumber }, { it.title.lowercase() }))
                 Album(id, ordered.first().album, ordered.groupingBy { it.artist }.eachCount().maxBy { it.value }.key,
                     ordered.maxOf { it.year }, ordered)
             }.sortedBy { it.title.lowercase() }
             val artists = tracks.groupBy { it.artist }.map { (name, t) ->
-                Artist(name, t.map { it.albumId }.distinct().size,
+                Artist(name, t.map { it.albumKey }.distinct().size,
                     t.sortedWith(compareBy({ it.album.lowercase() }, { it.trackNumber })))
             }.sortedBy { it.name.lowercase() }
             val genres = tracks.groupBy { it.genre }.map { (name, t) -> Genre(name, t.sortedBy { it.title.lowercase() }) }
@@ -83,7 +83,19 @@ class MusicRepository(
             t.durationMs >= minSec * 1000L &&
                 (scanAll || folders.any { f -> t.volume == f.volume && t.relativePath.startsWith(f.relativePath, ignoreCase = true) })
         }
-        Library.build(filtered.map { t -> overrides[t.id]?.let { g -> t.copy(genre = g) } ?: t })
+        Library.build(filtered.map { t ->
+            val o = overrides[t.id] ?: return@map t
+            val artist = o.artist ?: t.artist
+            val album = o.album ?: t.album
+            t.copy(
+                genre = o.genre ?: t.genre,
+                artist = artist,
+                album = album,
+                title = o.title ?: t.title,
+                // album renommé : on regroupe par (album, artiste) plutôt que par l'id MediaStore
+                albumKey = if (o.album != null || o.artist != null) -("$album|$artist".lowercase().hashCode().toLong() and 0x7fffffffL) - 1 else t.albumId,
+            )
+        })
     }.stateIn(scope, SharingStarted.Eagerly, Library())
 
     private var observerRegistered = false

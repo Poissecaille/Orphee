@@ -123,7 +123,7 @@ fun HomeScreen(nav: Nav) {
     val stats = remember(events, library) { weekStats(events, library) }
     val mix = remember(events.size / 20, library) { dailyMix(events, library) }
     val recentAlbums = remember(library) {
-        library.tracks.sortedByDescending { it.dateAdded }.map { it.albumId }.distinct().take(12)
+        library.tracks.sortedByDescending { it.dateAdded }.map { it.albumKey }.distinct().take(12)
             .mapNotNull { id -> library.albums.firstOrNull { it.id == id } }
     }
     val heard = remember(events) { events.map { it.trackId }.toSet() }

@@ -50,6 +50,7 @@ import com.orphee.player.ui.components.PixelIcon
 import com.orphee.player.ui.components.PixelIconButton
 import com.orphee.player.ui.components.PixelIcons
 import com.orphee.player.ui.components.PixelTextButton
+import com.orphee.player.ui.components.pixelBox
 import com.orphee.player.ui.theme.LocalPalette
 import com.orphee.player.ui.theme.PixelType
 
@@ -105,9 +106,7 @@ fun LibraryScreen(nav: Nav) {
             else -> when (Tab.entries[tab]) {
                 Tab.TRACKS -> TracksTab(library, nav)
                 Tab.ALBUMS -> AlbumsTab(library, nav)
-                Tab.ARTISTS -> GroupList(library.artists.map { Triple(it.name, "${it.albumCount} album(s) · ${it.tracks.size} titres", it.name) }, PixelIcons.Person) {
-                    nav.collection(CollectionKind.ARTIST, it)
-                }
+                Tab.ARTISTS -> ArtistsTab(library, nav)
                 Tab.GENRES -> GroupList(library.genres.map { Triple(it.name, "${it.tracks.size} titres", it.name) }, PixelIcons.Star) {
                     nav.collection(CollectionKind.GENRE, it)
                 }
@@ -210,33 +209,142 @@ private fun GroupList(rows: List<Triple<String, String, String>>, glyph: PixelGl
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ArtistsTab(library: Library, nav: Nav) {
+    val p = LocalPalette.current
+    var sel by remember { mutableStateOf(setOf<String>()) }
+    Column(Modifier.fillMaxSize()) {
+        if (sel.isNotEmpty()) SelectionBar(
+            count = sel.size, label = "artiste(s)",
+            tracks = { library.artists.filter { it.name in sel }.flatMap { it.tracks } },
+            onClear = { sel = emptySet() },
+            onSelectAll = { sel = library.artists.map { it.name }.toSet() },
+        )
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(library.artists, key = { it.name }) { a ->
+                val selected = a.name in sel
+                val toggle = { sel = if (selected) sel - a.name else sel + a.name }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(if (selected) p.accent.copy(alpha = 0.22f) else p.background)
+                        .combinedClickable(
+                            onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.ARTIST, a.name) },
+                            onLongClick = toggle,
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (sel.isNotEmpty()) { SelectBox(selected); Spacer(Modifier.width(12.dp)) }
+                    PixelIcon(PixelIcons.Person, size = 22.dp, tint = p.accent)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        OneLine(a.name, PixelType.body, p.text)
+                        OneLine("${a.albumCount} album(s) · ${a.tracks.size} titres", PixelType.bodySmall, p.textDim)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistsTab(nav: Nav) {
     val c = LocalContainer.current
     val p = LocalPalette.current
     val playlists by c.playlists.playlists.collectAsStateWithLifecycle()
+    val library by c.music.library.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Row(Modifier.padding(16.dp)) {
-                PixelTextButton("Nouvelle playlist", { creating = true }, icon = PixelIcons.Plus)
+    // sélection ordonnée (l'ordre de sélection = ordre de fusion)
+    var sel by remember { mutableStateOf(listOf<String>()) }
+    var merging by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        if (sel.isNotEmpty()) {
+            androidx.activity.compose.BackHandler { sel = emptyList() }
+            Column(Modifier.fillMaxWidth().background(p.surface).pixelBox(p.accent).padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PixelIconButton(PixelIcons.Close, { sel = emptyList() }, size = 14.dp)
+                    val total = playlists.filter { it.id in sel }.flatMap { it.trackIds }.distinct().size
+                    Text("${sel.size} playlist(s) · $total titres", style = PixelType.label, color = p.text, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PixelTextButton("Fusionner", { if (sel.size >= 2) merging = true }, icon = PixelIcons.Plus)
+                    PixelIconButton(PixelIcons.Play, {
+                        val ids = sel.flatMap { id -> playlists.firstOrNull { it.id == id }?.trackIds.orEmpty() }.distinct()
+                        c.player.play(ids.mapNotNull { library.byId[it] }); sel = emptyList()
+                    }, size = 18.dp)
+                }
+                if (sel.size < 2) Text("Sélectionne au moins 2 playlists pour les fusionner.", style = PixelType.small, color = p.textDim)
             }
         }
-        items(playlists, key = { it.id }) { pl ->
-            Row(
-                Modifier.fillMaxWidth().clickable { nav.collection(CollectionKind.PLAYLIST, pl.id) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PixelIcon(if (pl.id == PlaylistRepository.FAVORITES_ID) PixelIcons.Heart else PixelIcons.Playlist, size = 22.dp, tint = p.accent)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    OneLine(pl.name, PixelType.body, p.text)
-                    OneLine("${pl.trackIds.size} titres" + if (pl.source != null) " · YouTube" else "", PixelType.bodySmall, p.textDim)
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (sel.isEmpty()) item {
+                Row(Modifier.padding(16.dp)) {
+                    PixelTextButton("Nouvelle playlist", { creating = true }, icon = PixelIcons.Plus)
+                }
+            }
+            items(playlists, key = { it.id }) { pl ->
+                val index = sel.indexOf(pl.id)
+                val selected = index >= 0
+                val toggle = { sel = if (selected) sel - pl.id else sel + pl.id }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(if (selected) p.accent.copy(alpha = 0.22f) else p.background)
+                        .combinedClickable(
+                            onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.PLAYLIST, pl.id) },
+                            onLongClick = toggle,
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (sel.isNotEmpty()) {
+                        // numéro d'ordre de fusion
+                        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+                            if (selected) Text("${index + 1}", style = PixelType.label, color = p.accent) else SelectBox(false)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    PixelIcon(if (pl.id == PlaylistRepository.FAVORITES_ID) PixelIcons.Heart else PixelIcons.Playlist, size = 22.dp, tint = p.accent)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        OneLine(pl.name, PixelType.body, p.text)
+                        OneLine("${pl.trackIds.size} titres" + if (pl.source != null) " · YouTube" else "", PixelType.bodySmall, p.textDim)
+                    }
                 }
             }
         }
+    }
+    if (merging) {
+        val chosen = sel.mapNotNull { id -> playlists.firstOrNull { it.id == id } }
+        var mergeName by remember { mutableStateOf(chosen.joinToString(" + ") { it.name }.take(60)) }
+        var deleteOriginals by remember { mutableStateOf(false) }
+        val total = chosen.flatMap { it.trackIds }.distinct().size
+        AlertDialog(
+            onDismissRequest = { merging = false },
+            containerColor = p.surface,
+            title = { Text("FUSIONNER ${chosen.size} PLAYLISTS", style = PixelType.title, color = p.text) },
+            text = {
+                Column {
+                    Text(chosen.joinToString("\n") { "• ${it.name} (${it.trackIds.size})" }, style = PixelType.bodySmall, color = p.textDim)
+                    Spacer(Modifier.height(8.dp))
+                    Text("$total titres (doublons retirés), dans l'ordre de sélection.", style = PixelType.bodySmall, color = p.textDim)
+                    Spacer(Modifier.height(8.dp))
+                    PixelTextField(mergeName, { mergeName = it }, "Nom de la nouvelle playlist")
+                    ToggleRow("Supprimer les playlists d'origine", "Les Favoris ne sont jamais supprimés", deleteOriginals) { deleteOriginals = it }
+                }
+            },
+            confirmButton = {
+                PixelTextButton("Fusionner", {
+                    val id = c.playlists.merge(chosen.map { it.id }, mergeName.trim().ifBlank { "Fusion" }, deleteOriginals)
+                    merging = false
+                    sel = emptyList()
+                    nav.collection(CollectionKind.PLAYLIST, id)
+                }, icon = PixelIcons.Check)
+            },
+            dismissButton = { PixelTextButton("Annuler", { merging = false }) },
+        )
     }
     if (creating) {
         AlertDialog(

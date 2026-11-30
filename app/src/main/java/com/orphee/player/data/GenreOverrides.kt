@@ -11,21 +11,38 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
+/** Corrections faites dans l'app pour un titre (null = inchangé). */
+data class TrackOverride(
+    val genre: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val title: String? = null,
+) {
+    fun merge(o: TrackOverride) = TrackOverride(o.genre ?: genre, o.artist ?: artist, o.album ?: album, o.title ?: title)
+}
+
 /**
- * Styles corrigés dans l'app (id du morceau → style), prioritaires sur le tag du fichier.
- * Permet de reclasser des titres sans réécrire les MP3.
+ * Corrections mémorisées dans l'app (id du morceau → style / artiste / album / titre),
+ * prioritaires sur les tags du fichier. Permet de reclasser sans réécrire les MP3.
  */
 class GenreOverrides(context: Context, private val scope: CoroutineScope) {
     private val file = File(context.filesDir, "genres.json")
-    private val _map = MutableStateFlow<Map<Long, String>>(emptyMap())
-    val map: StateFlow<Map<Long, String>> = _map.asStateFlow()
+    private val _map = MutableStateFlow<Map<Long, TrackOverride>>(emptyMap())
+    val map: StateFlow<Map<Long, TrackOverride>> = _map.asStateFlow()
 
     init {
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
                     if (!file.exists()) emptyMap() else JSONObject(file.readText()).let { o ->
-                        o.keys().asSequence().associate { it.toLong() to o.getString(it) }
+                        o.keys().asSequence().associate { k ->
+                            val v = o.get(k)
+                            // ancien format : simple chaîne = style
+                            k.toLong() to if (v is JSONObject) TrackOverride(
+                                v.optString("g").ifBlank { null }, v.optString("a").ifBlank { null },
+                                v.optString("al").ifBlank { null }, v.optString("t").ifBlank { null },
+                            ) else TrackOverride(genre = v.toString())
+                        }
                     }
                 }.getOrDefault(emptyMap())
             }
@@ -33,17 +50,29 @@ class GenreOverrides(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    fun set(trackIds: Collection<Long>, genre: String) = update { it + trackIds.associateWith { genre.trim() } }
-    fun set(values: Map<Long, String>) = update { it + values }
+    /** Style identique pour plusieurs titres. */
+    fun set(trackIds: Collection<Long>, genre: String) = apply(trackIds.associateWith { TrackOverride(genre = genre.trim()) })
+    /** Styles différents par titre. */
+    fun set(values: Map<Long, String>) = apply(values.mapValues { TrackOverride(genre = it.value) })
+
+    fun apply(changes: Map<Long, TrackOverride>) = update { cur ->
+        cur + changes.mapValues { (id, o) -> (cur[id] ?: TrackOverride()).merge(o) }
+    }
+
     fun clear(trackIds: Collection<Long>) = update { it - trackIds.toSet() }
 
-    private fun update(f: (Map<Long, String>) -> Map<Long, String>) {
+    private fun update(f: (Map<Long, TrackOverride>) -> Map<Long, TrackOverride>) {
         val next = f(_map.value)
         _map.value = next
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val o = JSONObject()
-                next.forEach { (k, v) -> o.put(k.toString(), v) }
+                next.forEach { (k, v) ->
+                    o.put(k.toString(), JSONObject().apply {
+                        v.genre?.let { put("g", it) }; v.artist?.let { put("a", it) }
+                        v.album?.let { put("al", it) }; v.title?.let { put("t", it) }
+                    })
+                }
                 file.writeText(o.toString())
             }
         }

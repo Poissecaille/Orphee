@@ -49,6 +49,17 @@ class PlaylistRepository(context: Context, private val scope: CoroutineScope) {
 
     fun get(id: String) = _playlists.value.firstOrNull { it.id == id }
 
+    /** Fusionne des playlists (dans l'ordre donné, sans doublons) en une nouvelle playlist. */
+    fun merge(ids: List<String>, name: String, deleteOriginals: Boolean): String {
+        val tracks = ids.flatMap { id -> get(id)?.trackIds.orEmpty() }.distinct()
+        val newId = UUID.randomUUID().toString()
+        update { list ->
+            val kept = if (deleteOriginals) list.filterNot { it.id in ids && it.id != FAVORITES_ID } else list
+            kept + Playlist(newId, name, tracks)
+        }
+        return newId
+    }
+
     fun rename(id: String, name: String) = update { list -> list.map { if (it.id == id) it.copy(name = name) else it } }
     fun delete(id: String) { if (id != FAVORITES_ID) update { list -> list.filterNot { it.id == id } } }
 
