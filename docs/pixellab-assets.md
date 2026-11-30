@@ -42,3 +42,23 @@ Tous les fichiers se trouvent dans `app/src/main/res/drawable-nodpi/`.
   (1270/2000 restantes sur le forfait après génération).
 - Vérification Pillow : dimensions conformes ; canal alpha avec pixels transparents pour l'icône,
   la mascotte et les icônes d'état ; alpha entièrement opaque pour les pochettes et le décor.
+
+## Univers « cassette audio » (2026-11-30, 2ᵉ lot)
+
+Abandon des références à Orphée (lyre, personnage grec) au profit d'un univers cassette inspiré de
+`pl_cover_2.png`. Mêmes paramètres communs (pixflux, palette Nothing via `color_image`, contour noir).
+
+| Fichier | Taille | Fond | Endpoint | Prompt |
+|---|---|---|---|---|
+| `pl_cover_5.png` (remplace la lyre) | 64×64 | opaque | create-image-pixflux | album cover, retro headphones on dark background, white and red, minimalist |
+| `pl_mascot_k7_1.png` … `_4.png` | 48×48 | transparent | create-image-pixflux puis animate-with-text-v3 (`frame_count: 4`) | base : cute white and red retro audio cassette tape character with small black arms and legs, the two tape reels are its eyes, standing, front view — animation : dancing happily, bouncing and waving its arms |
+| `pl_mascot_walkman_1.png` … `_4.png` | 48×48 | transparent | create-image-pixflux puis animate-with-text-v3 (`frame_count: 4`) | base : cute retro portable cassette player walkman character with red headphones on top, small arms and legs, white and red, front view — animation : swaying side to side to the rhythm, headphones bobbing |
+| `pl_mascot_boombox_1.png` … `_4.png` | 48×48 | transparent | create-image-pixflux puis animate-with-text-v3 (`frame_count: 4`) | base : cute small retro boombox ghettoblaster character with two round speakers, white and red with black, small legs, front view — animation : idle, speakers pulsing to the beat, slight bounce |
+
+Notes :
+- Comme pour le premier lot, l'animation renvoie 5 images ; les images 0 à 3 sont conservées.
+- Les anciens `pl_mascot_1.png` … `pl_mascot_4.png` (Orphée) sont **conservés** : ils sont encore
+  référencés par `PixelLabArt.kt`, et les supprimer casserait la compilation. On pourra les retirer
+  une fois le code Kotlin passé sur l'un des nouveaux candidats.
+- L'icône d'app `pl_app_icon.png` (lyre) n'a pas été modifiée dans ce lot.
+- Aucun échec d'appel. 7 générations consommées (1263/2000 restantes).
