@@ -110,7 +110,7 @@ class Downloader(
                 onSuccess = { v -> _engine.value = EngineState.Ready(v); true },
                 onFailure = { e ->
                     Log.e(TAG, "init", e)
-                    _engine.value = EngineState.Failed(e.message ?: e.javaClass.simpleName)
+                    _engine.value = EngineState.Failed(describe(e))
                     false
                 },
             )
@@ -165,7 +165,8 @@ class Downloader(
     private fun isUrl(q: String) = q.startsWith("http://") || q.startsWith("https://") || q.contains("youtu.be/") || q.contains("youtube.com/")
 
     suspend fun search(query: String): Result<SearchOutcome> {
-        if (!ensureReady()) return Result.failure(IllegalStateException("Moteur indisponible"))
+        if (!ensureReady()) return Result.failure(IllegalStateException(
+            "Moteur indisponible (${(engine.value as? EngineState.Failed)?.message ?: "?"})"))
         val q = query.trim()
         return withContext(Dispatchers.IO) {
             runCatching {
@@ -334,6 +335,13 @@ class Downloader(
             out.deleteRecursively()
             tick()
         }
+    }
+
+    /** Message d'erreur lisible, cause comprise. */
+    private fun describe(e: Throwable): String {
+        val parts = generateSequence(e) { it.cause }.take(3)
+            .map { t -> "${t.javaClass.simpleName}: ${t.message?.lines()?.firstOrNull { it.isNotBlank() } ?: "-"}" }
+        return parts.joinToString(" ← ").take(300)
     }
 
     /** Argument ffmpeg « -metadata clé=valeur », protégé pour le découpage façon shell de yt-dlp. */
