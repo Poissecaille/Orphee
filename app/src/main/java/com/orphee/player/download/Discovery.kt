@@ -214,7 +214,7 @@ class Discovery(
     private fun fillFrom(artistName: String, lib: Library) {
         val id = deezerArtistId(artistName) ?: return
         val owned = lib.albums.filter { it.artist.equals(artistName, true) }.map { norm(it.title) }.toSet()
-        deezerAlbums(id).filter { norm(it.second) !in owned }.take(3).forEach { (_, title, year, cover) ->
+        deezerAlbums(id).filter { norm(it.title) !in owned }.take(3).forEach { (_, title, year, cover) ->
             queue.addLast(Candidate(artistName, title, year, cover, "Autre album de $artistName"))
         }
         val libArtists = lib.artists.map { norm(it.name) }.toSet()
