@@ -93,7 +93,7 @@ abstract class GlyphPattern(val id: String, val label: String) {
     }
 
     companion object {
-        val ids = listOf("bars", "mirror", "sun", "pulse", "wave", "sparks", "vortex", "heart", "fire", "rings")
+        val ids = listOf("dancer", "bars", "mirror", "sun", "pulse", "wave", "sparks", "vortex", "heart", "fire", "rings")
         fun create(id: String): GlyphPattern = when (id) {
             "mirror" -> MirrorBars()
             "sun" -> Sun()
@@ -104,6 +104,7 @@ abstract class GlyphPattern(val id: String, val label: String) {
             "heart" -> Heart()
             "fire" -> Fire()
             "rings" -> Rings()
+            "dancer" -> Dancer()
             else -> Bars()
         }
         fun label(id: String) = create(id).label
@@ -306,5 +307,100 @@ private class Rings : GlyphPattern("rings", "Anneaux") {
             val i = r.toInt()
             out[y * n + x] = if (i < k) (lv[i] * 1.1f).coerceIn(0f, 1f).let { if (it < 0.12f) 0f else it } else 0f
         }
+    }
+}
+
+/**
+ * Petit bonhomme qui danse : il change de figure sur chaque temps fort (ou au tempo estimé),
+ * rebondit sur les basses et passe d'une pose à l'autre en douceur.
+ * Les poses sont définies sur une grille 13×13 puis mises à l'échelle de la matrice.
+ */
+private class Dancer : GlyphPattern("dancer", "Danseur") {
+    // Articulations : cou, bassin, coude G, main G, coude D, main D, genou G, pied G, genou D, pied D
+    private val poses: List<FloatArray> = listOf(
+        // repos
+        floatArrayOf(6f, 4f, 6f, 8f, 4f, 6f, 4f, 8f, 8f, 6f, 8f, 8f, 5f, 10f, 4.5f, 12f, 7f, 10f, 7.5f, 12f),
+        // bras en Y
+        floatArrayOf(6f, 4f, 6f, 8f, 4f, 3f, 3f, 1f, 8f, 3f, 9f, 1f, 5f, 10f, 4f, 12f, 7f, 10f, 8f, 12f),
+        // bras en T
+        floatArrayOf(6f, 4f, 6f, 8f, 4f, 4f, 2f, 4f, 8f, 4f, 10f, 4f, 5f, 10f, 4f, 12f, 7f, 10f, 8f, 12f),
+        // disco (bras droit pointé en l'air, hanche sortie)
+        floatArrayOf(6f, 4f, 6.5f, 8f, 4f, 6f, 5f, 8f, 8f, 3f, 10f, 1f, 5.5f, 10f, 4f, 12f, 8f, 10f, 8.5f, 12f),
+        // disco miroir
+        floatArrayOf(6f, 4f, 5.5f, 8f, 4f, 3f, 2f, 1f, 8f, 6f, 7f, 8f, 4f, 10f, 3.5f, 12f, 6.5f, 10f, 8f, 12f),
+        // accroupi, bras devant
+        floatArrayOf(6f, 5f, 6f, 9f, 4f, 6f, 2f, 5f, 8f, 6f, 10f, 5f, 4f, 10f, 4f, 12f, 8f, 10f, 8f, 12f),
+        // coup de pied droit
+        floatArrayOf(6f, 4f, 6f, 8f, 4f, 5f, 2f, 3f, 8f, 5f, 10f, 6f, 5f, 10f, 5f, 12f, 8f, 9f, 10f, 8f),
+        // coup de pied gauche
+        floatArrayOf(6f, 4f, 6f, 8f, 4f, 5f, 2f, 6f, 8f, 5f, 10f, 3f, 4f, 9f, 2f, 8f, 7f, 10f, 7f, 12f),
+        // mains sur les hanches, jambes écartées
+        floatArrayOf(6f, 4f, 6f, 8f, 4f, 5f, 5f, 8f, 8f, 5f, 7f, 8f, 4.5f, 10f, 3f, 12f, 7.5f, 10f, 9f, 12f),
+    )
+    private val cur = poses[0].copyOf()
+    private var target = 0
+    private var sinceChange = 0f
+    private var lastBeatGap = 0.5f
+    private var bounce = 0f
+    private val rnd = Random(5)
+
+    override fun render(inp: GlyphInput, out: FloatArray, n: Int) {
+        out.fill(0f)
+        sinceChange += inp.dt
+        val dancing = inp.energy > 0.12f
+        if (inp.beat) {
+            lastBeatGap = sinceChange.coerceIn(0.25f, 1.2f)
+            nextPose()
+        } else if (dancing && sinceChange > lastBeatGap * 1.6f) {
+            nextPose() // pas de temps fort détecté : on garde le tempo estimé
+        } else if (!dancing && sinceChange > 1.5f) {
+            target = 0
+        }
+        // interpolation vers la pose cible
+        val k = (inp.dt * if (dancing) 14f else 4f).coerceAtMost(1f)
+        val t = poses[target]
+        for (i in cur.indices) cur[i] += (t[i] - cur[i]) * k
+        // rebond sur les basses (le corps descend, les pieds restent au sol)
+        bounce = max(inp.bass * 1.2f, bounce - inp.dt * 4f)
+
+        val sc = n / 13f
+        fun X(i: Int) = cur[i * 2] * sc
+        fun Y(i: Int, legs: Boolean = false) = (cur[i * 2 + 1] + if (legs) 0f else bounce) * sc
+        val thick = n >= 20
+        fun line(x0: Float, y0: Float, x1: Float, y1: Float, v: Float) {
+            val steps = (max(abs(x1 - x0), abs(y1 - y0)) * 2).toInt().coerceAtLeast(1)
+            for (s in 0..steps) {
+                val x = x0 + (x1 - x0) * s / steps
+                val y = y0 + (y1 - y0) * s / steps
+                out.plot(n, x.toInt(), y.toInt(), v)
+                if (thick) out.plot(n, x.toInt() + 1, y.toInt(), v)
+            }
+        }
+        val body = 0.75f + 0.25f * inp.energy
+        // tronc
+        line(X(0), Y(0), X(1), Y(1), body)
+        // bras (depuis le cou)
+        line(X(0), Y(0), X(2), Y(2), body); line(X(2), Y(2), X(3), Y(3), body)
+        line(X(0), Y(0), X(4), Y(4), body); line(X(4), Y(4), X(5), Y(5), body)
+        // jambes (depuis le bassin ; genoux suivent le rebond à moitié)
+        val kneeY = { i: Int -> (cur[i * 2 + 1] + bounce * 0.5f) * sc }
+        line(X(1), Y(1), X(6), kneeY(6), body); line(X(6), kneeY(6), X(7), Y(7, true), body)
+        line(X(1), Y(1), X(8), kneeY(8), body); line(X(8), kneeY(8), X(9), Y(9, true), body)
+        // tête : petit anneau au-dessus du cou
+        val hx = X(0); val hy = Y(0) - 2f * sc
+        val r = max(1f, sc)
+        for (dy in -r.toInt()..r.toInt()) for (dx in -r.toInt()..r.toInt()) {
+            val d = sqrt((dx * dx + dy * dy).toFloat())
+            if (d <= r + 0.3f) out.plot(n, (hx + dx).toInt(), (hy + dy).toInt(), if (d >= r - 0.5f) 1f else 0.5f)
+        }
+        // sol qui scintille avec les aigus
+        for (x in 0 until n) if (rnd.nextFloat() < inp.treble * 0.5f) out.plot(n, x, n - 1, 0.25f + inp.treble * 0.5f)
+    }
+
+    private fun nextPose() {
+        var next = target
+        while (next == target) next = 1 + rnd.nextInt(poses.size - 1)
+        target = next
+        sinceChange = 0f
     }
 }
