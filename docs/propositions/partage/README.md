@@ -60,3 +60,8 @@ jaquette visible**, donc pas de zone d'étiquette. Le vide du boîtier pourrait 
 Belle cassette translucide avec bobines détaillées, mais **sans boîtier ni étiquette** : hors sujet pour D.
 
 Les deux régénérations autorisées ont été faites (A et D). Aucun appel en échec.
+
+## Choix retenu
+
+La proposition **B (vintage)** a été retenue : copiée en `app/src/main/res/drawable-nodpi/pl_share_cassette.png`
+et utilisée par `share/ShareCard.kt` (agrandie ×4, titre écrit sur l'étiquette crème).

@@ -3,6 +3,7 @@ package com.orphee.player.share
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -17,7 +18,7 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
-/** Carte de partage façon cassette rétro (1080×1350), en pixel art aux couleurs du thème. */
+/** Carte de partage : pochette + cassette vintage PixelLab (1080×1350), en pixel art aux couleurs du thème. */
 object ShareCard {
     private const val W = 1080
     private const val H = 1350
@@ -40,59 +41,43 @@ object ShareCard {
         for (y in 0 until H step PX * 4) for (x in (if ((y / (PX * 4)) % 2 == 0) 0 else PX * 2) until W step PX * 4)
             fill(surface, x, y, x + PX, y + PX)
 
-        // --- cassette ---
-        val cl = 60; val ct = 80; val cr = W - 60; val cb = 1040
-        fun pixelBox(l: Int, t: Int, r: Int, b: Int, border: Int, inside: Int) {
-            fill(inside, l + PX, t + PX, r - PX, b - PX)
-            fill(border, l + 2 * PX, t, r - 2 * PX, t + PX); fill(border, l + 2 * PX, b - PX, r - 2 * PX, b)
-            fill(border, l, t + 2 * PX, l + PX, b - 2 * PX); fill(border, r - PX, t + 2 * PX, r, b - 2 * PX)
-            fill(border, l + PX, t + PX, l + 2 * PX, t + 2 * PX); fill(border, r - 2 * PX, t + PX, r - PX, t + 2 * PX)
-            fill(border, l + PX, b - 2 * PX, l + 2 * PX, b - PX); fill(border, r - 2 * PX, b - 2 * PX, r - PX, b - PX)
-        }
-        pixelBox(cl, ct, cr, cb, text, high)
-        // vis aux coins
-        listOf(cl + 4 * PX to ct + 4 * PX, cr - 5 * PX to ct + 4 * PX, cl + 4 * PX to cb - 5 * PX, cr - 5 * PX to cb - 5 * PX)
-            .forEach { (x, y) -> fill(dim, x, y, x + PX, y + PX) }
-        // étiquette (zone pochette)
-        val ll = cl + 6 * PX; val lt = ct + 6 * PX; val lr = cr - 6 * PX; val lb = ct + 6 * PX + 600
-        pixelBox(ll, lt, lr, lb, accent, surface)
-        // pochette pixelisée
-        val artSize = 520
-        val ax = (W - artSize) / 2; val ay = lt + 40
+        // --- pochette (pixelisée, en haut) ---
+        val artSize = 512
+        val ax = (W - artSize) / 2; val ay = 50
         if (art != null) {
             val small = Bitmap.createScaledBitmap(art, 32, 32, true)
             c.drawBitmap(small, null, Rect(ax, ay, ax + artSize, ay + artSize), p)
         } else fill(high, ax, ay, ax + artSize, ay + artSize)
-        // fenêtre des bobines
-        val wl = cl + 16 * PX; val wt = lb + 4 * PX; val wr = cr - 16 * PX; val wb = wt + 15 * PX
-        pixelBox(wl, wt, wr, wb, text, bg)
-        fun reel(cx: Int, cy: Int) {
-            val r = 5
-            for (dy in -r..r) for (dx in -r..r) {
-                val d = dx * dx + dy * dy
-                if (d <= r * r && d >= (r - 2) * (r - 2)) fill(text, cx + dx * PX, cy + dy * PX, cx + dx * PX + PX, cy + dy * PX + PX)
-            }
-            for (k in -1..1) fill(text, cx + k * PX, cy, cx + k * PX + PX, cy + PX)
+
+        // --- cassette vintage PixelLab (240×152, agrandie ×4) ---
+        val scale = 4
+        val cx = 60; val cy = 600
+        val cassette = BitmapFactory.decodeResource(context.resources, R.drawable.pl_share_cassette,
+            BitmapFactory.Options().apply { inScaled = false })
+        if (cassette != null) {
+            c.drawBitmap(cassette, null, Rect(cx, cy, cx + cassette.width * scale, cy + cassette.height * scale), p)
         }
-        reel(wl + 14 * PX, (wt + wb) / 2); reel(wr - 15 * PX, (wt + wb) / 2)
-        fill(accent, wl + 22 * PX, (wt + wb) / 2, wr - 22 * PX, (wt + wb) / 2 + PX) // bande
-        // trapèze du bas
-        fill(text, cl + 20 * PX, cb - 7 * PX, cr - 20 * PX, cb - 6 * PX)
+        // étiquette crème de la cassette : x=32, y=20, w=174, h=29 (pixels de l'image source)
+        val labelL = cx + 32 * scale; val labelT = cy + 20 * scale
+        val labelW = 174 * scale; val labelH = 29 * scale
 
         // --- textes ---
         val title = ResourcesCompat.getFont(context, R.font.silkscreen) ?: Typeface.MONOSPACE
         val body = ResourcesCompat.getFont(context, R.font.vt323) ?: Typeface.MONOSPACE
-        val tp = Paint().apply { isAntiAlias = false; typeface = title; color = text; textSize = 56f; textAlign = Paint.Align.CENTER }
-        drawFit(c, track.title.uppercase(), W / 2f, 1130f, tp, W - 120f)
-        val bp = Paint().apply { isAntiAlias = false; typeface = body; color = dim; textSize = 64f; textAlign = Paint.Align.CENTER }
-        drawFit(c, listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "), W / 2f, 1200f, bp, W - 120f)
-        // mini égaliseur + signature
+        val tp = Paint().apply { isAntiAlias = false; typeface = title; color = 0xFF1A1A1A.toInt(); textSize = 44f; textAlign = Paint.Align.CENTER }
+        val label = track.title.uppercase()
+        while (tp.textSize > 26f && tp.measureText(label) > labelW - 32) tp.textSize -= 2f
+        val ty = labelT + labelH / 2f - (tp.descent() + tp.ascent()) / 2f
+        drawFit(c, label, labelL + labelW / 2f, ty, tp, labelW - 32f)
+        val bp = Paint().apply { isAntiAlias = false; typeface = body; color = text; textSize = 64f; textAlign = Paint.Align.CENTER }
+        drawFit(c, listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "), W / 2f, 1262f, bp, W - 120f)
+        // mini égaliseur + date
         val bars = intArrayOf(3, 6, 4, 8, 5, 7, 2, 6, 4)
         bars.forEachIndexed { i, h ->
-            for (k in 0 until h) fill(if (k == h - 1) accent else text, 90 + i * 2 * PX, 1300 - k * PX, 90 + i * 2 * PX + PX, 1300 - k * PX + PX - 2)
+            for (k in 0 until h) fill(if (k == h - 1) accent else dim, 70 + i * 2 * PX, 1320 - k * PX, 70 + i * 2 * PX + PX, 1320 - k * PX + PX - 2)
         }
-        val sp = Paint().apply { isAntiAlias = false; typeface = title; color = accent; textSize = 32f; textAlign = Paint.Align.RIGHT }
-        c.drawText("ORPHÉE · " + DateFormat.getDateInstance(DateFormat.SHORT).format(Date()), W - 70f, 1300f, sp)
+        val sp = Paint().apply { isAntiAlias = false; typeface = title; color = accent; textSize = 30f; textAlign = Paint.Align.RIGHT }
+        c.drawText(DateFormat.getDateInstance(DateFormat.SHORT).format(Date()), W - 70f, 1320f, sp)
         return bmp
     }
 
