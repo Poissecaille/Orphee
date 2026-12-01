@@ -26,6 +26,15 @@ class GlyphInput {
     /** Temps écoulé (s), pour les animations. */
     var time = 0f
     var dt = 0.033f
+    /** Forme d'onde récente (-1..1). */
+    val wave = FloatArray(32)
+    /** Texte à faire défiler (titre · artiste). */
+    var text = "ORPHEE"
+    /** Pochette en niveaux de gris 32×32 (0..1), ou null. */
+    var art: FloatArray? = null
+    /** Avancement du morceau (0..1). */
+    var progress = 0f
+    var playing = true
 }
 
 /**
@@ -47,7 +56,9 @@ class GlyphSignal {
         val n = raw.size
         if (frame != null) {
             AudioAnalyzer.resample(frame.bands, n, raw)
+            for (k in inp.wave.indices) inp.wave[k] = frame.wave.getOrElse(k) { 0f }
         } else if (demo) {
+            for (k in inp.wave.indices) inp.wave[k] = 0.6f * sin(inp.time * 9f + k * 0.45f) * (0.5f + 0.5f * sin(inp.time * 2f))
             val phase = (inp.time * 2f) % 1f // 120 BPM
             val kick = (1f - phase).pow(3)
             for (i in 0 until n) {
@@ -57,6 +68,7 @@ class GlyphSignal {
             }
         } else {
             raw.fill(0f)
+            for (k in inp.wave.indices) inp.wave[k] *= 0.8f
         }
         var e = 0f; var b = 0f; var m = 0f; var t = 0f
         for (i in 0 until n) {
@@ -83,6 +95,9 @@ class GlyphSignal {
 
 /** Un motif dessine une image n×n de luminosités 0..1 (index = y * n + x, y = 0 en haut). */
 abstract class GlyphPattern(val id: String, val label: String) {
+    /** Rendu partagé avec les motifs déclarés dans d'autres fichiers. */
+    fun FloatArray.put(n: Int, x: Int, y: Int, v: Float) = plot(n, x, y, v)
+
     abstract fun render(inp: GlyphInput, out: FloatArray, n: Int)
 
     protected fun FloatArray.plot(n: Int, x: Int, y: Int, v: Float) {
@@ -93,7 +108,10 @@ abstract class GlyphPattern(val id: String, val label: String) {
     }
 
     companion object {
-        val ids = listOf("dancer", "bars", "mirror", "sun", "pulse", "wave", "sparks", "vortex", "heart", "fire", "rings")
+        val ids = listOf(
+            "dancer", "cassette", "notes", "bars", "mirror", "radial", "scope", "spectro", "sun", "pulse", "wave",
+            "sparks", "fireworks", "vortex", "heart", "heartfill", "fire", "rings", "invaders", "text", "art", "ambient",
+        )
         fun create(id: String): GlyphPattern = when (id) {
             "mirror" -> MirrorBars()
             "sun" -> Sun()
@@ -105,6 +123,17 @@ abstract class GlyphPattern(val id: String, val label: String) {
             "fire" -> Fire()
             "rings" -> Rings()
             "dancer" -> Dancer()
+            "cassette" -> CassettePattern()
+            "notes" -> NotesRain()
+            "scope" -> Oscilloscope()
+            "radial" -> RadialEq()
+            "heartfill" -> HeartFill()
+            "invaders" -> Invaders()
+            "fireworks" -> Fireworks()
+            "text" -> TextScroll()
+            "art" -> ArtPattern()
+            "spectro" -> Spectrogram()
+            "ambient" -> Ambient()
             else -> Bars()
         }
         fun label(id: String) = create(id).label

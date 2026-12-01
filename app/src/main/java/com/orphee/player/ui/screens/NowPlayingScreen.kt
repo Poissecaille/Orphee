@@ -65,6 +65,8 @@ fun NowPlayingScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var sleepDialog by remember { mutableStateOf(false) }
+    val sleep by c.sleepTimer.state.collectAsStateWithLifecycle()
     val favorite = track != null && playlists.firstOrNull { it.id == com.orphee.player.data.PlaylistRepository.FAVORITES_ID }
         ?.trackIds?.contains(track.id) == true
 
@@ -97,12 +99,18 @@ fun NowPlayingScreen(nav: Nav) {
         // Barre du haut
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PixelIconButton(PixelIcons.Down, nav::back, size = 20.dp)
-            Text(
-                "EN LECTURE", style = PixelType.label, color = p.textDim,
-                textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("EN LECTURE", style = PixelType.label, color = p.textDim, textAlign = TextAlign.Center)
+                if (sleep.active) {
+                    var left by remember { mutableLongStateOf(sleep.remainingMs()) }
+                    LaunchedEffect(sleep.endAt) { while (true) { left = sleep.remainingMs(); delay(1000) } }
+                    Text("☾ " + formatDuration(left), style = PixelType.small, color = p.accent)
+                }
+            }
             PixelIconButton(PixelIcons.Lyrics, { showLyrics = !showLyrics }, size = 18.dp,
                 tint = if (showLyrics) p.accent else p.text)
+            PixelIconButton(PixelIcons.Moon, { sleepDialog = true }, size = 18.dp,
+                tint = if (sleep.active) p.accent else p.text)
             PixelIconButton(PixelIcons.Share, { if (track != null) sharing = true }, size = 18.dp)
             PixelIconButton(PixelIcons.Queue, { nav.open(Routes.QUEUE) }, size = 20.dp)
         }
@@ -148,6 +156,11 @@ fun NowPlayingScreen(nav: Nav) {
                     detectTapGestures(
                         onDoubleTap = { o -> seek(if (o.x < size.width / 2) -gestureStep else gestureStep) },
                         onTap = { c.player.togglePlay() },
+                        onLongPress = {
+                            // motif Glyph suivant
+                            seekToast = "Glyph : " + c.glyph.nextPattern()
+                            toastKey++
+                        },
                     )
                 },
             contentAlignment = Alignment.Center,
@@ -238,6 +251,7 @@ fun NowPlayingScreen(nav: Nav) {
         }
         if (addDialog && track != null) AddToPlaylistDialog(listOf(track)) { addDialog = false }
         if (sharing && track != null) ShareCardDialog(track) { sharing = false }
+        if (sleepDialog) SleepTimerDialog { sleepDialog = false }
     }
 }
 

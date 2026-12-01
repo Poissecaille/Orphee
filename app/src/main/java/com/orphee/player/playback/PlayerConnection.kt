@@ -152,4 +152,8 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
 
     fun clearQueue() { controller?.clearMediaItems() }
 
+    fun pause() { controller?.pause() }
+
+    fun setVolume(v: Float) { controller?.volume = v.coerceIn(0f, 1f) }
+
 }

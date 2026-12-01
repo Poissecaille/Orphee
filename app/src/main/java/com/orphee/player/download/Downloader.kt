@@ -238,6 +238,9 @@ class Downloader(
     private val _jobs = MutableStateFlow<List<DownloadJob>>(emptyList())
     val jobs: StateFlow<List<DownloadJob>> = _jobs.asStateFlow()
 
+    /** Appelé à chaque titre enregistré (animation Glyph). */
+    @Volatile var onTrackDone: (() -> Unit)? = null
+
     /** Lien partagé depuis une autre app (YouTube → Partager → Orphée). */
     val sharedUrl = MutableStateFlow<String?>(null)
 
@@ -535,7 +538,7 @@ class Downloader(
                 it.copy(status = JobStatus.DONE, progress = 1f,
                     message = where + (job.playlist?.let { l -> " · playlist « ${l.name} »" } ?: ""))
             }
-            withContext(Dispatchers.Main) { music.reload() }
+            withContext(Dispatchers.Main) { music.reload(); onTrackDone?.invoke() }
         } catch (e: YoutubeDL.CanceledException) {
             update(job.id) { it.copy(status = JobStatus.CANCELED, message = null) }
         } catch (e: Exception) {

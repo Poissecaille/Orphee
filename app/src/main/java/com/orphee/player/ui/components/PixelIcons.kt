@@ -84,6 +84,10 @@ object PixelIcons {
     val Star = g(
         "....X....", "....X....", "...XXX...", "XXXXXXXXX", ".XXXXXXX.", "..XXXXX..", "..XX.XX..", ".XX...XX.",
     )
+    /** Lune (minuteur de sommeil). */
+    val Moon = g(
+        "...XXX...", "..XX.....", ".XX......", ".XX......", ".XX......", ".XX.....X", "..XX...XX", "...XXXXX.",
+    )
     /** Corbeille. */
     val Trash = g(
         "...XXX...", "XXXXXXXXX", ".........", ".XXXXXXX.", ".X.X.X.X.", ".X.X.X.X.", ".X.X.X.X.", ".X.X.X.X.", "..XXXXX..",

@@ -40,12 +40,53 @@ class GlyphController(
     val status: StateFlow<String> = _status.asStateFlow()
 
     private val playing = MutableStateFlow(false)
+
+    // Infos fournies par le service de lecture (titre, style, pochette, progression)
+    @Volatile var nowTitle: String = "ORPHEE"
+    @Volatile var nowGenre: String = ""
+    @Volatile var nowArt: FloatArray? = null
+    @Volatile var progress: Float = 0f
+    /** État du minuteur de sommeil (fourni par le conteneur). */
+    var sleepProvider: () -> com.orphee.player.playback.SleepState = { com.orphee.player.playback.SleepState() }
+    @Volatile private var flashUntil = 0L
+
+    /** Morceau en cours : texte défilant, style (motif par style), pochette en niveaux de gris. */
+    fun setNowPlaying(title: String, artist: String, genre: String, art: android.graphics.Bitmap?) {
+        nowTitle = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" · ")
+        nowGenre = genre
+        nowArt = art?.let { bmp ->
+            val small = android.graphics.Bitmap.createScaledBitmap(bmp, 32, 32, true)
+            FloatArray(32 * 32) { i ->
+                val c = small.getPixel(i % 32, i / 32)
+                (0.3f * ((c shr 16) and 0xff) + 0.59f * ((c shr 8) and 0xff) + 0.11f * (c and 0xff)) / 255f
+            }
+        }
+    }
+
+    /** Animation « téléchargement terminé » (flèche puis coche) par-dessus le motif. */
+    fun flashDownload() { flashUntil = System.currentTimeMillis() + 2_600 }
+
+    /** Motif suivant (appui long sur l'écran de lecture) ; renvoie son nom. */
+    fun nextPattern(): String {
+        val ids = GlyphPattern.ids
+        val cur = settings.settings.value.glyphPattern
+        val next = ids[(ids.indexOf(cur) + 1).mod(ids.size)]
+        scope.launch { settings.setGlyphPattern(next) }
+        return GlyphPattern.label(next)
+    }
+
+    /** Motif associé à un style (personnalisé, sinon association par défaut). */
+    fun patternForGenre(genre: String, customMap: String): String? {
+        val custom = customMap.split(';').mapNotNull { e -> e.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        custom[genre]?.let { return it.takeIf { id -> id in GlyphPattern.ids } }
+        return defaultForGenre(genre)
+    }
     private var loop: Job? = null
     private var backend: Backend? = null
 
     init {
         scope.launch {
-            combine(settings.settings.map { it.glyphEnabled }.distinctUntilChanged(), playing) { en, pl -> en && pl }
+            combine(settings.settings.map { it.glyphEnabled to it.glyphAmbient }.distinctUntilChanged(), playing) { (en, amb), pl -> en && (pl || amb) }
                 .distinctUntilChanged()
                 .collect { active -> if (active) start() else stop() }
         }
@@ -129,23 +170,35 @@ class GlyphController(
     /** Affiche les images tant que la connexion est vivante ; rend la main si elle tombe. */
     private suspend fun kotlinx.coroutines.CoroutineScope.renderLoop(b: Backend) {
         val signal = GlyphSignal()
-        var patternId = ""
-        var pattern: GlyphPattern? = null
+        val cache = HashMap<String, GlyphPattern>()
         val n = b.matrixSize
         val frame = FloatArray(max(1, n * n))
         var last = System.nanoTime()
         var errors = 0
+        var rotateIndex = 0
+        var rotateTitle = nowTitle
+        var rotateAt = System.currentTimeMillis()
         while (isActive && b.alive) {
             val cfg = settings.settings.value
-            if (cfg.glyphPattern != patternId) { patternId = cfg.glyphPattern; pattern = GlyphPattern.create(patternId) }
             val now = System.nanoTime()
             val dt = ((now - last) / 1e9f).coerceIn(0.005f, 0.2f)
             last = now
-            val inp = signal.update(analyzer.latest(), dt, cfg.glyphSensitivity / 100f, demo = false)
+            val isPlaying = playing.value
+            val inp = signal.update(if (isPlaying) analyzer.latest() else null, dt, cfg.glyphSensitivity / 100f, demo = false)
+            inp.text = nowTitle; inp.art = nowArt; inp.progress = progress; inp.playing = isPlaying
+
+            // rotation automatique
+            if (cfg.glyphRotate == -1 && nowTitle != rotateTitle) { rotateTitle = nowTitle; rotateIndex++ }
+            if (cfg.glyphRotate > 0 && System.currentTimeMillis() - rotateAt > cfg.glyphRotate * 60_000L) {
+                rotateAt = System.currentTimeMillis(); rotateIndex++
+            }
+            val id = effectivePattern(cfg, isPlaying, rotateIndex)
+            val pattern = cache.getOrPut(id) { GlyphPattern.create(id) }
             val bright = cfg.glyphBrightness / 100f
             val ok = runCatching {
                 if (n > 0) {
-                    pattern!!.render(inp, frame, n)
+                    pattern.render(inp, frame, n)
+                    applyOverlays(frame, n, cfg, inp)
                     b.showMatrix(frame, bright)
                 } else {
                     b.showLevel((inp.bass * 0.6f + inp.energy * 0.7f).coerceIn(0f, 1f))
@@ -156,6 +209,56 @@ class GlyphController(
             delay((1000L / cfg.glyphFps.coerceIn(5, 40)).coerceAtLeast(b.minFrameDelayMs))
         }
     }
+
+    /** Priorité : mode lampe (pause) > motif du style > rotation > motif choisi. */
+    private fun effectivePattern(cfg: com.orphee.player.data.AppSettings, isPlaying: Boolean, rotateIndex: Int): String {
+        if (!isPlaying && cfg.glyphAmbient) return "ambient"
+        if (cfg.glyphByGenre) patternForGenre(nowGenre, cfg.glyphGenreMap)?.let { return it }
+        if (cfg.glyphRotate != 0) {
+            val ids = GlyphPattern.ids.filter { it != "ambient" }
+            val base = ids.indexOf(cfg.glyphPattern).coerceAtLeast(0)
+            return ids[(base + rotateIndex).mod(ids.size)]
+        }
+        return cfg.glyphPattern
+    }
+
+    /** Anneau de progression, sablier du minuteur, animation de téléchargement. */
+    private fun applyOverlays(f: FloatArray, n: Int, cfg: com.orphee.player.data.AppSettings, inp: GlyphInput) {
+        // minuteur de sommeil : la matrice se vide par le haut au fil du temps restant
+        val sleep = sleepProvider()
+        if (sleep.active) {
+            val cleared = (sleep.elapsedFraction() * n).toInt()
+            for (y in 0 until cleared.coerceAtMost(n)) for (x in 0 until n) f[y * n + x] = 0f
+        }
+        // anneau de progression (pourtour, dans le sens horaire depuis le haut)
+        if (cfg.glyphRing && inp.playing) {
+            val perimeter = ArrayList<Int>(4 * n)
+            val mid = n / 2
+            for (x in mid until n) perimeter += x
+            for (y in 1 until n) perimeter += y * n + (n - 1)
+            for (x in n - 2 downTo 0) perimeter += (n - 1) * n + x
+            for (y in n - 2 downTo 1) perimeter += y * n
+            for (x in 1 until mid) perimeter += x
+            val lit = (inp.progress.coerceIn(0f, 1f) * perimeter.size).toInt()
+            perimeter.forEachIndexed { i, idx -> f[idx] = if (i < lit) 0.55f else 0f }
+        }
+        // téléchargement terminé : flèche qui descend, puis coche
+        val left = flashUntil - System.currentTimeMillis()
+        if (left > 0) {
+            f.fill(0f)
+            val c = n / 2
+            if (left > 1_200) {
+                val dy = ((2_600 - left) / 120 % 4).toInt()
+                for (y in -3..1) f.setSafe(n, c, c - 2 + y + dy - 1, 1f)
+                for (k in 1..2) { f.setSafe(n, c - k, c + dy - k, 1f); f.setSafe(n, c + k, c + dy - k, 1f) }
+                for (x in -3..3) f.setSafe(n, c + x, n - 2, 0.6f)
+            } else {
+                listOf(-3 to 0, -2 to 1, -1 to 2, 0 to 1, 1 to 0, 2 to -1, 3 to -2).forEach { (dx, dy) -> f.setSafe(n, c + dx, c + dy, 1f) }
+            }
+        }
+    }
+
+    private fun FloatArray.setSafe(n: Int, x: Int, y: Int, v: Float) { if (x in 0 until n && y in 0 until n) this[y * n + x] = v }
 
     private fun stop() {
         loop?.cancel()
@@ -326,8 +429,23 @@ class GlyphController(
         }
     }
 
-    private companion object {
-        const val TAG = "OrpheeGlyph"
+    companion object {
+        /** Association par défaut d'un style à un motif (mots-clés). */
+        fun defaultForGenre(genre: String): String? {
+            val g = genre.lowercase()
+            return when {
+                listOf("metal", "core", "punk", "hard rock", "grunge").any { it in g } -> "fire"
+                listOf("rap", "hip", "trap", "drill", "r&b").any { it in g } -> "dancer"
+                listOf("electro", "électro", "house", "techno", "trance", "edm", "dubstep", "drum").any { it in g } -> "radial"
+                listOf("lo-fi", "lofi", "ambient", "jazz", "classique", "classical", "chill").any { it in g } -> "wave"
+                listOf("synthwave", "chiptune", "8bit").any { it in g } -> "invaders"
+                listOf("pop", "k-pop", "disco", "funk").any { it in g } -> "heart"
+                listOf("rock", "indie", "alternative").any { it in g } -> "bars"
+                listOf("bande originale", "soundtrack", "anime").any { it in g } -> "notes"
+                else -> null
+            }
+        }
+        private const val TAG = "OrpheeGlyph"
         const val KETCHUM = "com.nothing.ketchum."
         const val MAX_BRIGHTNESS = 4095
         /** Nombre de canaux adressables connus par appareil (codes du SDK). */

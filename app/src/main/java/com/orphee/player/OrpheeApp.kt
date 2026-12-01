@@ -42,6 +42,7 @@ class AppContainer(app: Application) {
     val equalizer = EqualizerController(settings, scope)
     val glyph = GlyphController(app, analyzer, settings, scope)
     val player = PlayerConnection(app, scope)
+    val sleepTimer = com.orphee.player.playback.SleepTimer(player, scope)
     val artLoader = ArtLoader(app)
     val lyrics = com.orphee.player.lyrics.LyricsRepository(app)
     val lyricsPreloader = com.orphee.player.lyrics.LyricsPreloader(lyrics, scope)
@@ -50,6 +51,11 @@ class AppContainer(app: Application) {
     val discovery = Discovery(app, music, history, downloader, scope)
     val artistBrowser = com.orphee.player.download.ArtistBrowser()
     val backup = com.orphee.player.drive.BackupManager(app, settings, music, playlists, genreOverrides, history, discovery, drive)
+    init {
+        glyph.sleepProvider = { sleepTimer.state.value }
+        downloader.onTrackDone = { glyph.flashDownload() }
+    }
+
     val versionName: String = runCatching {
         app.packageManager.getPackageInfo(app.packageName, 0).versionName
     }.getOrNull().orEmpty()

@@ -64,6 +64,14 @@ class PlaybackService : MediaSessionService() {
         segId = null
     }
 
+    private val progressTick = object : Runnable {
+        override fun run() {
+            val d = player.duration
+            container.glyph.progress = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
+            handler.postDelayed(this, 1_000)
+        }
+    }
+
     private val saveTick = object : Runnable {
         override fun run() {
             saveState()
@@ -155,6 +163,7 @@ class PlaybackService : MediaSessionService() {
         )
 
         restoreQueue()
+        handler.post(progressTick)
     }
 
     /** Recharge la dernière file d'attente (sans lancer la lecture). */
@@ -184,6 +193,8 @@ class PlaybackService : MediaSessionService() {
             val c = container
             val track = id?.let { c.music.library.value.byId[it] }
             val art = track?.let { runCatching { c.artLoader.load(it, 32) }.getOrNull() }
+            c.glyph.setNowPlaying(track?.title ?: md?.title?.toString().orEmpty(),
+                track?.artist ?: md?.artist?.toString().orEmpty(), track?.genre.orEmpty(), art)
             com.orphee.player.widget.PlayerWidget.push(
                 this@PlaybackService,
                 com.orphee.player.widget.WidgetState(
@@ -248,6 +259,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         endSegment()
+        handler.removeCallbacks(progressTick)
         handler.removeCallbacks(saveTick)
         saveState()
         container.glyph.setPlaying(false)

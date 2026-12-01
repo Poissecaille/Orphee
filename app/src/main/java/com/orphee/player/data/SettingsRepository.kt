@@ -70,6 +70,16 @@ data class AppSettings(
     /** Gain appliqué au signal (%), 100 = neutre. */
     val glyphSensitivity: Int = 100,
     val glyphFps: Int = 25,
+    /** Anneau de progression du morceau autour de la matrice. */
+    val glyphRing: Boolean = true,
+    /** Mode lampe : motif d'ambiance aussi quand la musique est en pause. */
+    val glyphAmbient: Boolean = false,
+    /** Rotation des motifs : 0 = non, -1 = à chaque titre, sinon toutes les N minutes. */
+    val glyphRotate: Int = 0,
+    /** Motif choisi selon le style du titre en cours. */
+    val glyphByGenre: Boolean = false,
+    /** Associations style → motif personnalisées (« style=motif;… »). */
+    val glyphGenreMap: String = "",
     val eqEnabled: Boolean = false,
     val eqPreset: String = "Plat",
     val eqCustomLevels: List<Int> = emptyList(),
@@ -125,6 +135,11 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val glyphBrightness = intPreferencesKey("glyph_brightness")
         val glyphSensitivity = intPreferencesKey("glyph_sensitivity")
         val glyphFps = intPreferencesKey("glyph_fps")
+        val glyphRing = booleanPreferencesKey("glyph_ring")
+        val glyphAmbient = booleanPreferencesKey("glyph_ambient")
+        val glyphRotate = intPreferencesKey("glyph_rotate")
+        val glyphByGenre = booleanPreferencesKey("glyph_by_genre")
+        val glyphGenreMap = stringPreferencesKey("glyph_genre_map")
         val eqEnabled = booleanPreferencesKey("eq_enabled")
         val eqPreset = stringPreferencesKey("eq_preset")
         val eqLevels = stringPreferencesKey("eq_levels")
@@ -180,6 +195,11 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             glyphBrightness = this[Keys.glyphBrightness] ?: d.glyphBrightness,
             glyphSensitivity = this[Keys.glyphSensitivity] ?: d.glyphSensitivity,
             glyphFps = this[Keys.glyphFps] ?: d.glyphFps,
+            glyphRing = this[Keys.glyphRing] ?: d.glyphRing,
+            glyphAmbient = this[Keys.glyphAmbient] ?: d.glyphAmbient,
+            glyphRotate = this[Keys.glyphRotate] ?: d.glyphRotate,
+            glyphByGenre = this[Keys.glyphByGenre] ?: d.glyphByGenre,
+            glyphGenreMap = this[Keys.glyphGenreMap] ?: d.glyphGenreMap,
             eqEnabled = this[Keys.eqEnabled] ?: d.eqEnabled,
             eqPreset = this[Keys.eqPreset] ?: d.eqPreset,
             eqCustomLevels = this[Keys.eqLevels]?.split(',')?.mapNotNull { it.toIntOrNull() } ?: d.eqCustomLevels,
@@ -229,6 +249,11 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setGlyphBrightness(v: Int) = edit { it[Keys.glyphBrightness] = v }
     suspend fun setGlyphSensitivity(v: Int) = edit { it[Keys.glyphSensitivity] = v }
     suspend fun setGlyphFps(v: Int) = edit { it[Keys.glyphFps] = v }
+    suspend fun setGlyphRing(v: Boolean) = edit { it[Keys.glyphRing] = v }
+    suspend fun setGlyphAmbient(v: Boolean) = edit { it[Keys.glyphAmbient] = v }
+    suspend fun setGlyphRotate(v: Int) = edit { it[Keys.glyphRotate] = v }
+    suspend fun setGlyphByGenre(v: Boolean) = edit { it[Keys.glyphByGenre] = v }
+    suspend fun setGlyphGenreMap(v: String) = edit { it[Keys.glyphGenreMap] = v }
     suspend fun setEqEnabled(v: Boolean) = edit { it[Keys.eqEnabled] = v }
     suspend fun setEqPreset(name: String) = edit { it[Keys.eqPreset] = name }
     suspend fun setEqCustom(levels: List<Int>) = edit {

@@ -77,6 +77,8 @@ fun GlyphScreen(nav: Nav) {
                 preview.last = now
                 val cfg = c.settings.settings.value
                 val inp = preview.signal.update(c.analyzer.latest(), dt, cfg.glyphSensitivity / 100f, demo = !c.player.state.value.isPlaying)
+                inp.text = c.glyph.nowTitle; inp.art = c.glyph.nowArt; inp.progress = c.glyph.progress
+                inp.playing = c.player.state.value.isPlaying
                 for ((id, pat) in preview.patterns) {
                     val f = preview.frames.getOrPut(id) { FloatArray(n * n) }
                     pat.render(inp, f, n)
@@ -138,6 +140,50 @@ fun GlyphScreen(nav: Nav) {
                         }
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+
+            SectionTitle("Par-dessus le motif", Modifier.padding(top = 12.dp))
+            ToggleRow("Anneau de progression", "Le pourtour se remplit au fil du morceau", s.glyphRing) { v ->
+                scope.launch { c.settings.setGlyphRing(v) }
+            }
+            Text("Toujours actifs : sablier du minuteur de sommeil (la matrice se vide par le haut) et " +
+                "flèche puis coche à chaque téléchargement terminé.", style = PixelType.bodySmall, color = p.textDim)
+
+            SectionTitle("Comportement", Modifier.padding(top = 12.dp))
+            ToggleRow("Mode lampe", "Motif « Ambiance » doux quand la musique est en pause", s.glyphAmbient) { v ->
+                scope.launch { c.settings.setGlyphAmbient(v) }
+            }
+            Text("Rotation des motifs", style = PixelType.body, color = p.text, modifier = Modifier.padding(top = 6.dp))
+            Choices(listOf(0, -1, 5, 10, 30), s.glyphRotate, {
+                when (it) { 0 -> "Non"; -1 -> "Chaque titre"; else -> "$it min" }
+            }) { v -> scope.launch { c.settings.setGlyphRotate(v) } }
+            Text("Astuce : appui long sur le visualiseur de l'écran de lecture = motif suivant.",
+                style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
+
+            ToggleRow("Motif selon le style", "Prioritaire sur le motif choisi et la rotation", s.glyphByGenre) { v ->
+                scope.launch { c.settings.setGlyphByGenre(v) }
+            }
+            if (s.glyphByGenre) {
+                val library by c.music.library.collectAsStateWithLifecycle()
+                val custom = remember(s.glyphGenreMap) {
+                    s.glyphGenreMap.split(';').mapNotNull { e -> e.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+                }
+                Text("Touche un style pour changer son motif (« — » = motif habituel).", style = PixelType.bodySmall, color = p.textDim)
+                library.genres.sortedByDescending { it.tracks.size }.filter { it.name != "Sans genre" }.take(12).forEach { g ->
+                    val current = c.glyph.patternForGenre(g.name, s.glyphGenreMap)
+                    Row(Modifier.fillMaxWidth().clickable {
+                        // cycle : motifs puis « aucun »
+                        val options = GlyphPattern.ids + "none"
+                        val now = custom[g.name] ?: current ?: "none"
+                        val next = options[(options.indexOf(now) + 1).mod(options.size)]
+                        val map = custom.toMutableMap().apply { put(g.name, next) }
+                        scope.launch { c.settings.setGlyphGenreMap(map.entries.joinToString(";") { "${it.key}=${it.value}" }) }
+                    }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(g.name, style = PixelType.body, color = p.text, modifier = Modifier.weight(1f))
+                        Text(current?.let { GlyphPattern.label(it) } ?: "—", style = PixelType.label,
+                            color = if (current != null) p.accent else p.textDim)
+                    }
                 }
             }
 

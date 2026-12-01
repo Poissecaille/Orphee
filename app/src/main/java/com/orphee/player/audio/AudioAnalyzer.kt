@@ -15,7 +15,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Instantané du spectre : [bands] valeurs 0..1 du grave à l'aigu, [energy] niveau global, [bass] énergie des graves. */
-class SpectrumFrame(val bands: FloatArray, val energy: Float, val bass: Float, val dueNanos: Long)
+class SpectrumFrame(
+    val bands: FloatArray, val energy: Float, val bass: Float, val dueNanos: Long,
+    /** Forme d'onde récente (32 points, -1..1), pour l'oscilloscope. */
+    val wave: FloatArray = FloatArray(32),
+)
 
 /**
  * Reçoit le PCM décodé (via TeeAudioProcessor d'ExoPlayer), calcule une FFT et publie un spectre en bandes
@@ -121,7 +125,13 @@ class AudioAnalyzer : TeeAudioProcessor.AudioBufferSink {
             energySum += v
             if (centerHz < 160f) { bassSum += v; bassCount++ }
         }
+        // forme d'onde : 32 points pris dans les ~23 dernières ms (amplifiés)
+        val wave = FloatArray(WAVE) { k ->
+            val idx = (ringPos - 1024 + k * 32 + FFT_SIZE) % FFT_SIZE
+            (ring[idx] * 2.5f).coerceIn(-1f, 1f)
+        }
         val frame = SpectrumFrame(
+            wave = wave,
             bands = bands,
             energy = energySum / BANDS,
             bass = if (bassCount > 0) bassSum / bassCount else 0f,
@@ -149,6 +159,7 @@ class AudioAnalyzer : TeeAudioProcessor.AudioBufferSink {
         const val FFT_SIZE = 2048
         const val HOP = 1024
         const val BANDS = 48
+        const val WAVE = 32
         const val MIN_HZ = 45f
         const val MAX_HZ = 16000f
         const val FLOOR_DB = -62f
