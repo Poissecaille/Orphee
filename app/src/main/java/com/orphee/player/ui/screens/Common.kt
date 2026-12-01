@@ -73,20 +73,24 @@ fun ScreenHeader(
 /** Ligne d'en-tête avec un bouton « tout lire » et « aléatoire ». */
 @Composable
 fun PlayAllRow(tracks: List<Track>, subtitle: String? = null, showAddToPlaylist: Boolean = true) {
-    val player = LocalContainer.current.player
+    val c = LocalContainer.current
+    val player = c.player
     val p = LocalPalette.current
+    val state by player.state.collectAsStateWithLifecycle()
     var addDialog by remember { mutableStateOf(false) }
     if (addDialog) AddToPlaylistDialog(tracks) { addDialog = false }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        PixelTextButton("Lire", { player.play(tracks) }, icon = PixelIcons.Play)
-        PixelTextButton("Aléatoire", { player.play(tracks, shuffle = true) }, icon = PixelIcons.Shuffle)
-        if (showAddToPlaylist) PixelIconButton(PixelIcons.Playlist, { addDialog = true }, size = 18.dp)
-        Spacer(Modifier.weight(1f))
-        if (subtitle != null) Text(subtitle, style = PixelType.bodySmall, color = p.textDim)
+    // la lecture en cours vient-elle de cette liste ? (mêmes titres dans la file)
+    val fromHere = remember(state.queueIds, tracks) {
+        tracks.isNotEmpty() && state.queueIds.size == tracks.size && state.queueIds.toSet() == tracks.map { it.id }.toSet()
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (subtitle != null) Text(subtitle, style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(bottom = 6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PixelTextButton("Lire", { player.play(tracks) }, selected = fromHere && !state.shuffle, icon = PixelIcons.Play)
+            PixelTextButton("Lecture aléatoire", { player.play(tracks, shuffle = true) }, selected = fromHere && state.shuffle,
+                icon = PixelIcons.Shuffle)
+            if (showAddToPlaylist) PixelIconButton(PixelIcons.Playlist, { addDialog = true }, size = 18.dp)
+        }
     }
 }
 
