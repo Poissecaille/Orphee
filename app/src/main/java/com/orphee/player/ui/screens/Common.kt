@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -306,6 +307,44 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
     var addDialog by remember { mutableStateOf(false) }
     var genreDialog by remember { mutableStateOf(false) }
     var metaDialog by remember { mutableStateOf(false) }
+    var deleteDialog by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 2ᵉ confirmation : celle d'Android (suppression réelle des fichiers)
+    val deleter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK) { c.music.reload(); onClear() }
+    }
+    if (deleteDialog) {
+        val list = tracks()
+        val bytes = list.sumOf { it.sizeBytes }
+        AlertDialog(
+            onDismissRequest = { deleteDialog = false },
+            containerColor = LocalPalette.current.surface,
+            title = { Text("SUPPRIMER ${list.size} TITRE(S) ?", style = PixelType.title, color = LocalPalette.current.accent) },
+            text = {
+                Column {
+                    Text(list.take(5).joinToString("\n") { "• ${it.artist} – ${it.title}" } +
+                        if (list.size > 5) "\n… et ${list.size - 5} autre(s)" else "",
+                        style = PixelType.bodySmall, color = LocalPalette.current.text)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Les fichiers seront supprimés du téléphone (${com.orphee.player.ui.screens.formatBytes(bytes)}). " +
+                        "Ils restent sur ton Google Drive s'ils y ont été synchronisés. Android va demander une dernière confirmation.",
+                        style = PixelType.body, color = LocalPalette.current.textDim)
+                }
+            },
+            confirmButton = {
+                PixelTextButton("Supprimer", {
+                    deleteDialog = false
+                    runCatching {
+                        val req = android.provider.MediaStore.createDeleteRequest(ctx.contentResolver, list.map { it.uri })
+                        deleter.launch(androidx.activity.result.IntentSenderRequest.Builder(req.intentSender).build())
+                    }
+                }, icon = PixelIcons.Trash)
+            },
+            dismissButton = { PixelTextButton("Annuler", { deleteDialog = false }) },
+        )
+    }
     if (addDialog) AddToPlaylistDialog(tracks()) { addDialog = false; onClear() }
     if (genreDialog) GenreDialog(tracks()) { genreDialog = false; onClear() }
     if (metaDialog) MetaEditDialog(tracks()) { metaDialog = false; onClear() }
@@ -330,6 +369,7 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
             PixelIconButton(PixelIcons.Next, { c.player.playNext(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Queue, { c.player.enqueue(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Heart, { tracks().forEach { t -> if (!c.playlists.isFavorite(t.id)) c.playlists.toggleFavorite(t.id) }; onClear() }, size = 18.dp)
+            PixelIconButton(PixelIcons.Trash, { if (tracks().isNotEmpty()) deleteDialog = true }, size = 18.dp, tint = LocalPalette.current.accent)
         }
     }
 }

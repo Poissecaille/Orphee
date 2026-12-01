@@ -84,6 +84,10 @@ object PixelIcons {
     val Star = g(
         "....X....", "....X....", "...XXX...", "XXXXXXXXX", ".XXXXXXX.", "..XXXXX..", "..XX.XX..", ".XX...XX.",
     )
+    /** Corbeille. */
+    val Trash = g(
+        "...XXX...", "XXXXXXXXX", ".........", ".XXXXXXX.", ".X.X.X.X.", ".X.X.X.X.", ".X.X.X.X.", ".X.X.X.X.", "..XXXXX..",
+    )
     /** Bulle de texte (paroles). */
     val Lyrics = g(
         "XXXXXXXXX", "X.......X", "X.XXXXX.X", "X.......X", "X.XXX...X", "X.......X", "XXXX.XXXX", "...XX....", "...X.....",
