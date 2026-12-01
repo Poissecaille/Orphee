@@ -21,7 +21,10 @@ class DriveApi(private val tokenProvider: () -> String) {
 
     private fun open(url: String, method: String = "GET"): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.requestMethod = method
+        if (method == "PATCH") {
+            c.requestMethod = "POST"
+            c.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+        } else c.requestMethod = method
         c.connectTimeout = 15_000
         c.readTimeout = 60_000
         c.setRequestProperty("Authorization", "Bearer ${tokenProvider()}")
@@ -80,6 +83,15 @@ class DriveApi(private val tokenProvider: () -> String) {
         val bytes = text.toByteArray()
         val mime = if (name.endsWith(".json")) "application/json" else "text/plain"
         upload(name, parent, mime, bytes.size.toLong(), bytes.inputStream())
+    }
+
+    /** Remplace le contenu d'un fichier texte existant. */
+    fun updateText(fileId: String, text: String) {
+        val c = open("https://www.googleapis.com/upload/drive/v3/files/${enc(fileId)}?uploadType=media", "PATCH")
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        c.outputStream.use { it.write(text.toByteArray()) }
+        c.readOk()
     }
 
     fun downloadText(fileId: String): String = open("https://www.googleapis.com/drive/v3/files/${enc(fileId)}?alt=media").readOk()

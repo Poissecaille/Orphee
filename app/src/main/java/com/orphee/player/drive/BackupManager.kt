@@ -103,6 +103,19 @@ class BackupManager(
         return name
     }
 
+    /** Sauvegarde du jour (créée ou mise à jour), utilisée par « Envoyer sur le Drive ». */
+    suspend fun backupToday(): String {
+        val json = export().toString()
+        val name = "orphee-sauvegarde-" + SimpleDateFormat("yyyy-MM-dd", Locale.FRANCE).format(Date()) + ".json"
+        withContext(Dispatchers.IO) {
+            val api = drive.api()
+            val folder = backupFolder(api)
+            val existing = api.listFileItems(folder).firstOrNull { it.name == name }
+            if (existing != null) api.updateText(existing.id, json) else api.uploadText(name, folder, json)
+        }
+        return name
+    }
+
     suspend fun list(): List<DriveFileItem> = withContext(Dispatchers.IO) {
         drive.silentToken() ?: throw DriveAuthException("Reconnecte Google Drive")
         val api = drive.api()

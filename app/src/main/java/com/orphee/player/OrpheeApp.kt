@@ -54,6 +54,7 @@ class AppContainer(app: Application) {
     init {
         glyph.sleepProvider = { sleepTimer.state.value }
         downloader.onTrackDone = { glyph.flashDownload() }
+        drive.afterSync = { backup.backupToday() }
     }
 
     val versionName: String = runCatching {

@@ -47,6 +47,9 @@ class DriveSync(
     private val scope: CoroutineScope,
     private val lyrics: com.orphee.player.lyrics.LyricsRepository,
 ) {
+    /** Étape finale (sauvegarde de l'app), branchée par le conteneur. */
+    var afterSync: (suspend () -> Unit)? = null
+
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state.asStateFlow()
     private val running = AtomicBoolean(false)
@@ -112,16 +115,12 @@ class DriveSync(
                 emit(SyncState(message = "Reconnecte Google Drive depuis l'écran Drive"), onProgress); return
             }
             val lib = music.awaitLoaded()
-            // « téléchargements seulement » : dossier par défaut Music/Orphee ou dossier cible choisi
-            val dlFolder = s.dlFolderUri?.let { com.orphee.player.ui.screens.treeToFolder(android.net.Uri.parse(it)) }
-            val tracks = lib.tracks.filter { t ->
-                !s.driveOnlyDownloads ||
-                    t.relativePath.startsWith("${android.os.Environment.DIRECTORY_MUSIC}/Orphee/") ||
-                    (dlFolder != null && t.volume == dlFolder.volume && t.relativePath.startsWith(dlFolder.relativePath))
-            }.filter { it.displayName.isNotBlank() }
+            // toute la bibliothèque locale
+            val tracks = lib.tracks.filter { it.displayName.isNotBlank() }
             var st = SyncState(running = true, total = tracks.size, message = "Analyse du Drive…")
             emit(st, onProgress)
             val drive = api()
+            val lyricsEnabled = true
             val folderIds = HashMap<String, String>()          // chemin relatif → id Drive
             val folderChildren = HashMap<String, List<DriveFolder>>()
             val filesCache = HashMap<String, Map<String, Long>>() // id dossier → fichiers
@@ -160,7 +159,7 @@ class DriveSync(
                         st = st.copy(done = st.done + 1, uploaded = st.uploaded + 1)
                     }
                     // paroles : fichier .lrc du même nom, à côté de la musique
-                    if (s.driveSyncLyrics) {
+                    if (lyricsEnabled) {
                         val lrcName = t.displayName.substringBeforeLast('.') + ".lrc"
                         val files = filesCache[folderId].orEmpty()
                         if (lrcName !in files) {
@@ -181,10 +180,14 @@ class DriveSync(
                 }
                 emit(st, onProgress)
             }
+            // sauvegarde de l'app (un fichier par jour, mis à jour)
+            emit(st.copy(current = null, message = "Sauvegarde des playlists et réglages…"), onProgress)
+            val backupOk = runCatching { afterSync?.invoke() }.onFailure { Log.w(TAG, "backup", it) }.isSuccess
             settings.setDriveLastSync(System.currentTimeMillis())
             emit(st.copy(running = false, current = null,
                 message = "Terminé : ${st.uploaded} envoyé(s), ${st.skipped} déjà présent(s)" +
                     (if (st.lyricsUploaded > 0) ", ${st.lyricsUploaded} fichier(s) de paroles" else "") +
+                    (if (backupOk) ", sauvegarde de l'app à jour" else ", sauvegarde de l'app échouée") +
                     if (st.errors > 0) ", ${st.errors} erreur(s)" else ""), onProgress)
         } catch (e: Exception) {
             Log.e(TAG, "sync", e)

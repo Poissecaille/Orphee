@@ -400,12 +400,11 @@ private fun OptionsTab(navToDrive: () -> Unit) {
         }
 
         SectionTitle("Google Drive", Modifier.padding(top = 14.dp))
-        Text(s.driveRootPath?.let { "Synchronisé vers Mon Drive$it" + if (s.driveAutoSync) " (auto)" else " (manuel)" }
-            ?: "Non configuré", style = PixelType.body, color = p.text)
+        Text(s.driveRootPath?.let { "Dossier : Mon Drive$it" } ?: "Non configuré", style = PixelType.body, color = p.text)
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PixelTextButton("Réglages Drive", { navToDrive() }, icon = PixelIcons.Settings)
-            if (s.driveRootId != null) PixelTextButton("Synchroniser", { c.drive.startSync() }, icon = PixelIcons.Refresh)
+            if (s.driveRootId != null) PixelTextButton("Envoyer sur le Drive", { c.drive.startSync() }, icon = PixelIcons.Download)
         }
 
         SectionTitle("Paroles", Modifier.padding(top = 14.dp))

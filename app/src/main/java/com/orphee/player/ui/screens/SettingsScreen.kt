@@ -186,7 +186,7 @@ fun SettingsScreen(nav: Nav) {
             SectionTitle("Google Drive", Modifier.padding(top = 16.dp))
             Text(s.driveRootPath?.let { "Mon Drive$it" } ?: "Non configuré", style = PixelType.body, color = p.text)
             Spacer(Modifier.height(6.dp))
-            PixelTextButton("Synchronisation Google Drive", { nav.open(Routes.DRIVE) }, icon = PixelIcons.Folder)
+            PixelTextButton("Google Drive (envoi et restauration)", { nav.open(Routes.DRIVE) }, icon = PixelIcons.Folder)
 
             SectionTitle("Glyph Interface (Nothing)", Modifier.padding(top = 16.dp))
             ToggleRow("Glyph réactif", "Les LED suivent la musique", s.glyphEnabled) { v -> scope.launch { c.settings.setGlyph(v) } }

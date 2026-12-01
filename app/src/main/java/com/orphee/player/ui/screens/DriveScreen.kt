@@ -65,7 +65,6 @@ fun DriveScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     var authError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
-    var confirmBackup by remember { mutableStateOf(false) }
     var choosingBackup by remember { mutableStateOf(false) }
     var toRestore by remember { mutableStateOf<com.orphee.player.drive.DriveFileItem?>(null) }
     var backupMsg by remember { mutableStateOf<String?>(null) }
@@ -113,20 +112,23 @@ fun DriveScreen(nav: Nav) {
             Spacer(Modifier.height(6.dp))
             PixelTextButton("Choisir / créer un dossier", { if (s.driveAccount == null) connect() else picking = true }, icon = PixelIcons.Folder)
 
-            SectionTitle("Synchronisation", Modifier.padding(top = 14.dp))
-            ToggleRow("Seulement les téléchargements", "Sinon : toute la bibliothèque locale", s.driveOnlyDownloads) { v ->
-                scope.launch { c.settings.setDriveOnlyDownloads(v) }
-            }
-            ToggleRow("Paroles avec les musiques", "Envoie un fichier .lrc à côté de chaque titre qui a des paroles (fichier ou préchargées)", s.driveSyncLyrics) { v ->
-                scope.launch { c.settings.setDriveSyncLyrics(v) }
-            }
-            ToggleRow("Synchro automatique", "Envoie les nouveaux titres après chaque série de téléchargements", s.driveAutoSync) { v ->
-                scope.launch { c.settings.setDriveAutoSync(v) }
-            }
+            SectionTitle("Envoyer sur le Drive", Modifier.padding(top = 14.dp))
+            Text("Un seul bouton : envoie tout ce que le Drive n'a pas encore par rapport au téléphone — " +
+                "tes musiques (même arborescence), leurs paroles (.lrc) et une sauvegarde de tes playlists, " +
+                "corrections et réglages. Rien n'est jamais supprimé du Drive.",
+                style = PixelType.bodySmall, color = p.textDim)
             Spacer(Modifier.height(8.dp))
-            PixelTextButton(if (sync.running) "Synchronisation…" else "Synchroniser maintenant", {
-                if (!sync.running) c.drive.startSync()
-            }, icon = PixelIcons.Refresh)
+            PixelButton({
+                when {
+                    s.driveAccount == null -> connect()
+                    s.driveRootId == null -> picking = true
+                    !sync.running -> c.drive.startSync()
+                }
+            }, Modifier.fillMaxWidth(), selected = !sync.running, contentPadding = 14.dp) { fg ->
+                PixelIcon(if (sync.running) PixelIcons.Refresh else PixelIcons.Download, size = 18.dp, tint = fg)
+                Spacer(Modifier.width(10.dp))
+                Text(if (sync.running) "ENVOI EN COURS…" else "ENVOYER SUR LE DRIVE", style = PixelType.title, color = fg)
+            }
             if (sync.running || sync.message != null) {
                 Column(Modifier.padding(top = 8.dp).fillMaxWidth().pixelBox(p.surfaceHigh, p.surface).padding(10.dp)) {
                     if (sync.total > 0) {
@@ -146,15 +148,11 @@ fun DriveScreen(nav: Nav) {
                 style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp),
             )
 
-            SectionTitle("Sauvegarde de l'app", Modifier.padding(top = 14.dp))
-            Text("Playlists, corrections (styles, artistes, albums), historique d'écoute, propositions et réglages. " +
-                "Dossier : Mon Drive${s.driveRootPath ?: ""}/${com.orphee.player.drive.BackupManager.FOLDER_NAME}",
-                style = PixelType.bodySmall, color = p.textDim)
+            SectionTitle("Restaurer depuis le Drive", Modifier.padding(top = 14.dp))
+            Text("Remet les playlists, corrections et réglages d'une sauvegarde (nouveau téléphone, réinstallation). " +
+                "Tes musiques ne sont pas touchées.", style = PixelType.bodySmall, color = p.textDim)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PixelTextButton("Sauvegarder…", { if (s.driveAccount == null) connect() else confirmBackup = true }, icon = PixelIcons.Download)
-                PixelTextButton("Restaurer…", { if (s.driveAccount == null) connect() else choosingBackup = true }, icon = PixelIcons.Refresh)
-            }
+            PixelTextButton("Restaurer…", { if (s.driveAccount == null) connect() else choosingBackup = true }, icon = PixelIcons.Refresh)
             backupMsg?.let { Text(it, style = PixelType.bodySmall, color = if (it.startsWith("Échec")) p.accent else p.text,
                 modifier = Modifier.padding(top = 6.dp)) }
 
@@ -173,29 +171,6 @@ fun DriveScreen(nav: Nav) {
             Spacer(Modifier.height(40.dp))
         }
     }
-
-    // ---- Sauvegarde : confirmation ----
-    if (confirmBackup) AlertDialog(
-        onDismissRequest = { confirmBackup = false },
-        containerColor = p.surface,
-        title = { Text("SAUVEGARDER ?", style = PixelType.title, color = p.text) },
-        text = {
-            Text("Une nouvelle sauvegarde sera envoyée dans Mon Drive${s.driveRootPath ?: ""}/" +
-                "${com.orphee.player.drive.BackupManager.FOLDER_NAME}. Les sauvegardes précédentes sont conservées.",
-                style = PixelType.body, color = p.textDim)
-        },
-        confirmButton = {
-            PixelTextButton("Sauvegarder", {
-                confirmBackup = false
-                backupMsg = "Sauvegarde en cours…"
-                scope.launch {
-                    backupMsg = runCatching { c.backup.backup() }.fold(
-                        { "Sauvegarde envoyée : $it" }, { "Échec de la sauvegarde : ${it.message?.take(150)}" })
-                }
-            }, icon = PixelIcons.Check)
-        },
-        dismissButton = { PixelTextButton("Annuler", { confirmBackup = false }) },
-    )
 
     // ---- Restauration : choix de la sauvegarde ----
     if (choosingBackup) {
