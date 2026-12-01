@@ -175,16 +175,52 @@ class Downloader(
             if (outcome == null) { albumsInFlight.remove(albumKey(artist, album)); return@launch }
             val named = outcome.copy(playlistTitle = album)
             val plId = playlistFor(named)
-            val exact = deezerTracks.isNotEmpty() && named.results.size == deezerTracks.size
+            // association vidéo → titre Deezer par ressemblance des titres (jamais par position)
+            val matches = matchTracks(named.results.map { it.title }, deezerTracks, artist)
             named.results.forEachIndexed { i, r ->
                 val link = plId?.let { PlaylistLink(it, album, i) }
-                if (exact) enqueue(r.url, r.title, TrackMeta(deezerTracks[i], artist, album, MetadataGuesser.UNKNOWN_GENRE,
-                    year?.toIntOrNull(), i + 1), playlist = link)
+                val d = matches[i]
+                if (d != null) enqueue(r.url, r.title, TrackMeta(deezerTracks[d], artist, album, MetadataGuesser.UNKNOWN_GENRE,
+                    year?.toIntOrNull(), d + 1), playlist = link)
                 else enqueue(r.url, r.title, null, albumOverride = album, playlist = link, forcedArtist = artist,
                     keepOriginalArtist = false)
             }
         }
         return true
+    }
+
+    /**
+     * Pour chaque titre de vidéo, index du titre Deezer correspondant (ou null si aucun n'est assez proche).
+     * Comparaison sur les mots, sans accents, après retrait de l'artiste et des mentions (Official Audio…).
+     */
+    private fun matchTracks(videoTitles: List<String>, deezer: List<String>, artist: String): List<Int?> {
+        if (deezer.isEmpty()) return videoTitles.map { null }
+        fun words(s: String): Set<String> {
+            val n = java.text.Normalizer.normalize(MetadataGuesser.clean(s).lowercase(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ")
+            val a = java.text.Normalizer.normalize(artist.lowercase(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").split(" ").filter { it.isNotBlank() }.toSet()
+            return n.split(" ").filter { it.isNotBlank() && it !in a && it !in setOf("official", "audio", "video", "lyric", "lyrics", "hd", "topic") }.toSet()
+        }
+        val dz = deezer.map { words(it) }
+        // tous les couples (vidéo, titre Deezer) notés, puis attribution gloutonne du meilleur score sans réutilisation
+        val scored = ArrayList<Triple<Int, Int, Double>>()
+        videoTitles.forEachIndexed { v, t ->
+            val w = words(t)
+            dz.forEachIndexed { d, dw ->
+                if (w.isEmpty() || dw.isEmpty()) return@forEachIndexed
+                val inter = (w intersect dw).size.toDouble()
+                // part du titre Deezer retrouvée dans la vidéo (Jaccard pondéré vers le titre Deezer)
+                val score = 0.7 * inter / dw.size + 0.3 * inter / (w union dw).size
+                if (score >= 0.6) scored += Triple(v, d, score)
+            }
+        }
+        val result = arrayOfNulls<Int>(videoTitles.size)
+        val usedD = HashSet<Int>()
+        scored.sortedByDescending { it.third }.forEach { (v, d, _) ->
+            if (result[v] == null && d !in usedD) { result[v] = d; usedD += d }
+        }
+        return result.toList()
     }
 
     /** Prépare (ou retrouve) la playlist Orphée correspondant à une playlist YouTube. */
