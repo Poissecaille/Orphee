@@ -57,7 +57,6 @@ data class AppSettings(
     val barCount: Int = 24,
     val crtEffect: Boolean = true,
     val reflection: Boolean = true,
-    val stageBackground: Boolean = false,
     val mascot: String = "walkman",
     /** Recherche des paroles en ligne (LRCLIB). */
     val lyricsOnline: Boolean = true,
@@ -125,7 +124,6 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val barCount = intPreferencesKey("bar_count")
         val crt = booleanPreferencesKey("crt")
         val reflection = booleanPreferencesKey("reflection")
-        val stageBg = booleanPreferencesKey("stage_bg")
         val mascot = stringPreferencesKey("mascot")
         val lyricsOnline = booleanPreferencesKey("lyrics_online")
         val artStyle = stringPreferencesKey("art_style")
@@ -185,7 +183,6 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             barCount = this[Keys.barCount] ?: d.barCount,
             crtEffect = this[Keys.crt] ?: d.crtEffect,
             reflection = this[Keys.reflection] ?: d.reflection,
-            stageBackground = this[Keys.stageBg] ?: d.stageBackground,
             mascot = this[Keys.mascot] ?: d.mascot,
             lyricsOnline = this[Keys.lyricsOnline] ?: d.lyricsOnline,
             artStyle = this[Keys.artStyle]?.let { runCatching { ArtStyle.valueOf(it) }.getOrNull() } ?: d.artStyle,
@@ -239,7 +236,6 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setBarCount(v: Int) = edit { it[Keys.barCount] = v }
     suspend fun setCrt(v: Boolean) = edit { it[Keys.crt] = v }
     suspend fun setReflection(v: Boolean) = edit { it[Keys.reflection] = v }
-    suspend fun setStageBackground(v: Boolean) = edit { it[Keys.stageBg] = v }
     suspend fun setMascot(v: String) = edit { it[Keys.mascot] = v }
     suspend fun setLyricsOnline(v: Boolean) = edit { it[Keys.lyricsOnline] = v }
     suspend fun setArtStyle(v: ArtStyle) = edit { it[Keys.artStyle] = v.name }

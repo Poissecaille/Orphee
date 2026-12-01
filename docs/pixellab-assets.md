@@ -23,7 +23,7 @@ Tous les fichiers se trouvent dans `app/src/main/res/drawable-nodpi/`.
 | `pl_cover_5.png` | 64×64 | opaque | create-image-pixflux | album cover, large white U-shaped ancient greek lyre with curved arms and vertical strings, centered on black background, red accents, minimalist |
 | `pl_cover_6.png` | 64×64 | opaque | create-image-pixflux | album cover, loudspeaker with sound waves on dark background, white and red, minimalist |
 | `pl_mascot_1.png` … `pl_mascot_4.png` | 48×48 | transparent | create-image-pixflux (image de base) puis `POST /v2/animate-with-text-v3` (tâche asynchrone suivie via `GET /v2/background-jobs/{id}`) | base : small chibi greek musician Orpheus in white toga with red sash playing a golden lyre, side view, standing, cute — animation : idle, gently strumming the lyre and swaying (`frame_count: 4`) |
-| `pl_stage_bg.png` | 192×108 | opaque | create-image-pixflux | wide pixel art scene: starry night sky full of white stars and a moon, below it a concert stage with red spotlights beams and silhouettes of speakers, dark grey ground |
+| `pl_stage_bg.png` (supprimé) | 192×108 | opaque | create-image-pixflux | décor de scène, retiré de l'app |
 | `pl_empty_folder.png` | 32×32 | transparent | create-image-pixflux | empty open folder icon, white with red accent, simple |
 | `pl_empty_search.png` | 32×32 | transparent | create-image-pixflux | magnifying glass icon with small red x, white, simple |
 | `pl_empty_download.png` | 32×32 | transparent | create-image-pixflux | download arrow pointing down into tray icon, white with red arrow, simple |

@@ -26,7 +26,13 @@ object PixelType {
 
 @Composable
 fun OrpheeTheme(palette: PixelPalette, content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
+    val scheme = if (palette.isLight) androidx.compose.material3.lightColorScheme(
+        primary = palette.primary, onPrimary = palette.background,
+        secondary = palette.accent, onSecondary = palette.onAccent,
+        background = palette.background, onBackground = palette.text,
+        surface = palette.surface, onSurface = palette.text,
+        surfaceVariant = palette.surfaceHigh, onSurfaceVariant = palette.textDim, outline = palette.textDim,
+    ) else darkColorScheme(
         primary = palette.primary,
         onPrimary = palette.background,
         secondary = palette.accent,
@@ -45,6 +51,14 @@ fun OrpheeTheme(palette: PixelPalette, content: @Composable () -> Unit) {
         titleLarge = PixelType.title,
         labelLarge = PixelType.label,
     )
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = palette.isLight
+            isAppearanceLightNavigationBars = palette.isLight
+        }
+    }
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }

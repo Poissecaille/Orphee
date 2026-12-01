@@ -160,9 +160,6 @@ fun SettingsScreen(nav: Nav) {
             Choices(listOf(16, 24, 32, 48), s.barCount, { it.toString() }) { v -> scope.launch { c.settings.setBarCount(v) } }
             ToggleRow("Effet CRT", "Lignes de balayage rétro", s.crtEffect) { v -> scope.launch { c.settings.setCrt(v) } }
             ToggleRow("Reflet", "Miroir sous les barres", s.reflection) { v -> scope.launch { c.settings.setReflection(v) } }
-            ToggleRow("Décor de scène", "Ciel étoilé discret derrière les barres (désactivé par défaut)", s.stageBackground) { v ->
-                scope.launch { c.settings.setStageBackground(v) }
-            }
             Label("Synchro image / son")
             Choices(listOf(0, 100, 150, 250, 400), s.visualizerLatencyMs, { "${it}ms" }) { v -> scope.launch { c.settings.setLatency(v) } }
 
