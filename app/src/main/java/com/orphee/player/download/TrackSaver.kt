@@ -36,6 +36,14 @@ class TrackSaver(private val context: Context) {
 
     private fun saveToMediaStore(file: File, meta: TrackMeta, layout: DlLayout): String {
         val relative = (listOf(Environment.DIRECTORY_MUSIC, "Orphee") + subFolders(meta, layout)).joinToString("/") + "/"
+        val resolver0 = context.contentResolver
+        val exists = resolver0.query(
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            arrayOf(MediaStore.Audio.Media._ID),
+            "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.DISPLAY_NAME} = ?",
+            arrayOf(relative, fileName(meta)), null,
+        )?.use { it.count > 0 } == true
+        if (exists) return "déjà présent : " + relative + fileName(meta)
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, fileName(meta))
             put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
@@ -63,6 +71,7 @@ class TrackSaver(private val context: Context) {
             dir = dir.findFile(name)?.takeIf { it.isDirectory } ?: dir.createDirectory(name)
                 ?: throw IOException("Impossible de créer « $name »")
         }
+        if (dir.findFile(fileName(meta))?.isFile == true) return "déjà présent : " + (subs + fileName(meta)).joinToString("/")
         val target = dir.createFile("audio/mpeg", fileName(meta)) ?: throw IOException("Création du fichier impossible")
         context.contentResolver.openOutputStream(target.uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
             ?: throw IOException("Écriture impossible")

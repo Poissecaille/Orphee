@@ -65,6 +65,8 @@ data class DownloadJob(
     val playlist: PlaylistLink? = null,
     /** Artiste commun imposé (conversion d'une playlist entière). */
     val forcedArtist: String? = null,
+    /** Préfixer le titre par l'artiste détecté (playlists mélangées) ; non pour un album d'un seul artiste. */
+    val keepOriginalArtist: Boolean = true,
     val status: JobStatus = JobStatus.QUEUED,
     val progress: Float = 0f,
     val message: String? = null,
@@ -152,9 +154,25 @@ class Downloader(
      * Téléchargement d'un album choisi dans l'onglet Artiste : si la playlist YouTube a autant de titres
      * que l'album Deezer, on reprend les titres et numéros Deezer ; sinon artiste + album imposés.
      */
-    fun downloadAlbum(youtubeUrl: String, artist: String, album: String, year: String?, deezerTracks: List<String>) {
+    private val albumsInFlight = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private fun albumKey(artist: String, album: String) =
+        (artist + "|" + album).lowercase().replace(Regex("[^\\p{L}0-9|]+"), "")
+
+    /** Album déjà lancé pendant cette session ? (pour griser les boutons) */
+    fun isAlbumQueued(artist: String, album: String) = albumKey(artist, album) in albumsInFlight
+
+    /**
+     * Téléchargement d'un album (onglet Artiste, Découvrir) : verrou par album — un second appui est ignoré.
+     * Si la playlist YouTube a autant de titres que l'album Deezer, on reprend titres et numéros Deezer ;
+     * sinon artiste + album imposés, sans préfixer les titres par la chaîne YouTube (souvent un label).
+     * Renvoie false si l'album était déjà lancé.
+     */
+    fun downloadAlbum(youtubeUrl: String, artist: String, album: String, year: String?, deezerTracks: List<String>): Boolean {
+        if (!albumsInFlight.add(albumKey(artist, album))) return false
         scope.launch {
-            val outcome = search(youtubeUrl).getOrNull() ?: return@launch
+            val outcome = search(youtubeUrl).getOrNull()
+            if (outcome == null) { albumsInFlight.remove(albumKey(artist, album)); return@launch }
             val named = outcome.copy(playlistTitle = album)
             val plId = playlistFor(named)
             val exact = deezerTracks.isNotEmpty() && named.results.size == deezerTracks.size
@@ -162,9 +180,11 @@ class Downloader(
                 val link = plId?.let { PlaylistLink(it, album, i) }
                 if (exact) enqueue(r.url, r.title, TrackMeta(deezerTracks[i], artist, album, MetadataGuesser.UNKNOWN_GENRE,
                     year?.toIntOrNull(), i + 1), playlist = link)
-                else enqueue(r.url, r.title, null, albumOverride = album, playlist = link, forcedArtist = artist)
+                else enqueue(r.url, r.title, null, albumOverride = album, playlist = link, forcedArtist = artist,
+                    keepOriginalArtist = false)
             }
         }
+        return true
     }
 
     /** Prépare (ou retrouve) la playlist Orphée correspondant à une playlist YouTube. */
@@ -311,8 +331,8 @@ class Downloader(
      */
     private fun unify(g: TrackMeta, forced: String, job: DownloadJob): TrackMeta {
         val original = g.artist.trim()
-        val keep = original.isNotBlank() && !original.equals(forced, true) && original != "Artiste inconnu" &&
-            !g.title.startsWith("$original ", ignoreCase = true)
+        val keep = job.keepOriginalArtist && original.isNotBlank() && !original.equals(forced, true) &&
+            original != "Artiste inconnu" && !g.title.startsWith("$original ", ignoreCase = true)
         return g.copy(
             artist = forced,
             title = if (keep) "$original – ${g.title}" else g.title,
@@ -334,13 +354,20 @@ class Downloader(
 
     // ---------------- File de téléchargement ----------------
 
+    /** Ajoute un titre à la file ; ignoré (false) si la même vidéo y est déjà (en attente, en cours ou terminée). */
     fun enqueue(
         url: String, title: String, meta: TrackMeta?, albumOverride: String? = null,
-        playlist: PlaylistLink? = null, forcedArtist: String? = null,
-    ) {
-        val job = DownloadJob(UUID.randomUUID().toString(), url, title, meta, albumOverride, playlist, forcedArtist)
-        _jobs.update { it + job }
-        startService()
+        playlist: PlaylistLink? = null, forcedArtist: String? = null, keepOriginalArtist: Boolean = true,
+    ): Boolean {
+        val job = DownloadJob(UUID.randomUUID().toString(), url, title, meta, albumOverride, playlist, forcedArtist,
+            keepOriginalArtist = keepOriginalArtist)
+        var added = false
+        _jobs.update { list ->
+            if (list.any { it.url == url && it.status != JobStatus.ERROR && it.status != JobStatus.CANCELED }) list
+            else { added = true; list + job }
+        }
+        if (added) startService()
+        return added
     }
 
     fun cancel(id: String) {

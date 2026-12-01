@@ -42,6 +42,9 @@ fun MetaEditDialog(tracks: List<Track>, onDismiss: () -> Unit) {
     var artist by remember { mutableStateOf(commonArtist ?: mostArtist) }
     var album by remember { mutableStateOf(commonAlbum.orEmpty()) }
     var keepOriginal by remember { mutableStateOf(true) }
+    // titres du type « Label - Titre » : proposer de retirer le préfixe
+    val prefixed = tracks.count { t -> listOf(" - ", " – ").any { t.title.contains(it) } }
+    var stripPrefix by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -71,20 +74,26 @@ fun MetaEditDialog(tracks: List<Track>, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
                 ToggleRow("Garder l'artiste d'origine", "Titre renommé « Artiste d'origine – Titre »", keepOriginal) { keepOriginal = it }
+                if (prefixed > 0) ToggleRow("Nettoyer les titres", "Retire le début « … - » de $prefixed titre(s) (ex. « Thriller Records - »)", stripPrefix) {
+                    stripPrefix = it
+                    if (it) keepOriginal = false
+                }
             }
         },
         confirmButton = {
             PixelTextButton("Appliquer", {
                 val a = artist.trim().takeIf { it.isNotEmpty() }
                 val al = album.trim().takeIf { it.isNotEmpty() }
-                if (a != null || al != null) {
+                if (a != null || al != null || stripPrefix) {
                     c.genreOverrides.apply(tracks.associate { t ->
                         val rename = keepOriginal && a != null && !t.artist.equals(a, true) &&
                             !t.title.startsWith(t.artist, ignoreCase = true)
+                        val sep = listOf(" - ", " – ").firstOrNull { t.title.contains(it) }
+                        val cleaned = if (stripPrefix && sep != null) t.title.substringAfter(sep).trim() else null
                         t.id to TrackOverride(
                             artist = a,
                             album = al,
-                            title = if (rename) "${t.artist} – ${t.title}" else null,
+                            title = cleaned ?: if (rename) "${t.artist} – ${t.title}" else null,
                         )
                     })
                 }

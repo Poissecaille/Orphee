@@ -170,19 +170,9 @@ class Discovery(
     /** Envoie des albums de la liste vers la file de téléchargement (artiste + album imposés). */
     fun download(items: List<Suggestion>) {
         items.forEach { s ->
-            scope.launch {
-                val outcome = downloader.search(s.youtubeUrl).getOrNull() ?: return@launch
-                val named = outcome.copy(playlistTitle = s.album)
-                val plId = downloader.playlistFor(named)
-                named.results.forEachIndexed { i, r ->
-                    downloader.enqueue(
-                        r.url, r.title, null, albumOverride = s.album,
-                        playlist = plId?.let { PlaylistLink(it, s.album, i) },
-                        forcedArtist = s.artist,
-                    )
-                }
-                removeWish(s.key)
-            }
+            // retiré immédiatement de la liste : un second appui ne peut plus le relancer
+            removeWish(s.key)
+            downloader.downloadAlbum(s.youtubeUrl, s.artist, s.album, s.year, emptyList())
         }
     }
 

@@ -99,6 +99,10 @@ fun SettingsScreen(nav: Nav) {
             Choices(listOf(0, 15, 30, 60), s.minDurationSec, { if (it == 0) "Aucune" else "${it}s" }) { v ->
                 scope.launch { c.settings.setMinDuration(v) }
             }
+            ToggleRow("Masquer les doublons",
+                "Copies identiques (titre, artiste, album, durée) cachées, fichiers conservés" +
+                    if (library.hiddenDuplicates > 0) " · ${library.hiddenDuplicates} masquée(s)" else "",
+                s.hideDuplicates) { v -> scope.launch { c.settings.setHideDuplicates(v) } }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PixelTextButton(if (scanning) "Scan…" else "Rescanner", { c.music.rescan() }, icon = PixelIcons.Refresh)

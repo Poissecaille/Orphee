@@ -239,6 +239,7 @@ private fun Discography(artist: DzArtist, onBack: () -> Unit, onOpen: (DzRelease
                             RemoteCover(r.cover, r.title, Modifier.fillMaxWidth().pixelBox(p.textDim, p.surface, 2.dp).padding(3.dp), pixels = 32)
                             val (label, color) = when {
                                 owned -> "✓ POSSÉDÉ" to p.primary
+                                c.downloader.isAlbumQueued(artist.name, r.title) -> "⬇ EN FILE" to p.primary
                                 !badges.containsKey(r.id) -> "…" to p.textDim
                                 badges[r.id] != null -> "▶ YOUTUBE" to p.accent
                                 else -> "? INTROUVABLE" to p.textDim
@@ -274,10 +275,13 @@ private fun AlbumSheet(artist: DzArtist, release: DzRelease, onBack: () -> Unit,
     }
     val owned = c.discovery.isOwnedAlbum(artist.name, release.title)
 
+    var queued by remember(release.id) { mutableStateOf(c.downloader.isAlbumQueued(artist.name, release.title)) }
     fun download(url: String) {
+        if (queued) { message = "Album déjà lancé : il est dans la file."; return }
         val d = detail
-        c.downloader.downloadAlbum(url, d?.artist ?: artist.name, release.title, release.year, d?.tracks.orEmpty())
-        message = "Ajouté aux téléchargements."
+        queued = true
+        message = if (c.downloader.downloadAlbum(url, artist.name, release.title, release.year, d?.tracks.orEmpty()))
+            "Ajouté aux téléchargements." else "Album déjà lancé : il est dans la file."
         onQueued()
     }
     fun wish(url: String, ytTitle: String) {
@@ -320,7 +324,8 @@ private fun AlbumSheet(artist: DzArtist, release: DzRelease, onBack: () -> Unit,
                         if (total > 0) " · ${cand.matched}/$total titres reconnus" else "",
                         style = PixelType.small, color = if (total > 0 && cand.matched >= total * 0.8) p.accent else p.textDim)
                     Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PixelTextButton("Télécharger", { download(cand.url) }, selected = cand == list.first(), icon = PixelIcons.Download)
+                        PixelTextButton(if (queued) "En file ✓" else "Télécharger", { download(cand.url) },
+                            selected = cand == list.first() && !queued, icon = if (queued) PixelIcons.Check else PixelIcons.Download)
                         PixelTextButton("Plus tard", { wish(cand.url, cand.title) }, icon = PixelIcons.Plus)
                         PixelIconButton(PixelIcons.Play, { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cand.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }, size = 14.dp)
                         PixelIconButton(PixelIcons.Share, { copy(ctx, cand.url); message = "Lien copié." }, size = 14.dp)

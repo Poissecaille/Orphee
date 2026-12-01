@@ -50,6 +50,8 @@ data class AppSettings(
     val folders: List<MusicFolder> = listOf(MusicFolder.DEFAULT),
     val scanAll: Boolean = false,
     val minDurationSec: Int = 30,
+    /** Masque les copies identiques d'un même titre (les fichiers restent sur le téléphone). */
+    val hideDuplicates: Boolean = true,
     val skipSteps: List<Int> = listOf(5, 10, 30),
     val paletteId: String = "nothing",
     val barCount: Int = 24,
@@ -107,6 +109,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val folders = stringSetPreferencesKey("folders")
         val scanAll = booleanPreferencesKey("scan_all")
         val minDuration = intPreferencesKey("min_duration")
+        val hideDuplicates = booleanPreferencesKey("hide_duplicates")
         val skipSteps = stringPreferencesKey("skip_steps")
         val palette = stringPreferencesKey("palette")
         val barCount = intPreferencesKey("bar_count")
@@ -160,6 +163,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             folders = this[Keys.folders]?.mapNotNull { MusicFolder.decode(it) }?.sortedBy { it.label } ?: d.folders,
             scanAll = this[Keys.scanAll] ?: d.scanAll,
             minDurationSec = this[Keys.minDuration] ?: d.minDurationSec,
+            hideDuplicates = this[Keys.hideDuplicates] ?: d.hideDuplicates,
             skipSteps = this[Keys.skipSteps]?.split(',')?.mapNotNull { it.toIntOrNull() }
                 ?.takeIf { it.size == 3 } ?: d.skipSteps,
             paletteId = this[Keys.palette] ?: d.paletteId,
@@ -209,6 +213,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun removeFolder(folder: MusicFolder) = setFolders(settings.value.folders - folder)
     suspend fun setScanAll(v: Boolean) = edit { it[Keys.scanAll] = v }
     suspend fun setMinDuration(v: Int) = edit { it[Keys.minDuration] = v }
+    suspend fun setHideDuplicates(v: Boolean) = edit { it[Keys.hideDuplicates] = v }
     suspend fun setSkipSteps(v: List<Int>) = edit { it[Keys.skipSteps] = v.sorted().joinToString(",") }
     suspend fun setPalette(id: String) = edit { it[Keys.palette] = id }
     suspend fun setBarCount(v: Int) = edit { it[Keys.barCount] = v }

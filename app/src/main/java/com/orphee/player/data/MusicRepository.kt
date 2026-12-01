@@ -34,6 +34,8 @@ data class Library(
     val genres: List<Genre> = emptyList(),
     val folders: List<Folder> = emptyList(),
     val byId: Map<Long, Track> = emptyMap(),
+    /** Copies identiques masquées (même titre, artiste, album et durée). */
+    val hiddenDuplicates: Int = 0,
 ) {
     companion object {
         fun build(tracks: List<Track>): Library {
@@ -76,14 +78,15 @@ class MusicRepository(
 
     val library: StateFlow<Library> = combine(
         allTracks,
-        settings.settings.map { Triple(it.folders, it.scanAll, it.minDurationSec) }.distinctUntilChanged(),
+        settings.settings.map { Triple(it.folders, it.scanAll, it.minDurationSec) to it.hideDuplicates }.distinctUntilChanged(),
         genreOverrides.map,
-    ) { tracks, (folders, scanAll, minSec), overrides ->
+    ) { tracks, (filters, hideDuplicates), overrides ->
+        val (folders, scanAll, minSec) = filters
         val filtered = tracks.filter { t ->
             t.durationMs >= minSec * 1000L &&
                 (scanAll || folders.any { f -> t.volume == f.volume && t.relativePath.startsWith(f.relativePath, ignoreCase = true) })
         }
-        Library.build(filtered.map { t ->
+        val withOverrides = filtered.map { t ->
             val o = overrides[t.id] ?: return@map t
             val artist = o.artist ?: t.artist
             val album = o.album ?: t.album
@@ -95,7 +98,12 @@ class MusicRepository(
                 // album renommé : on regroupe par (album, artiste) plutôt que par l'id MediaStore
                 albumKey = if (o.album != null || o.artist != null) -("$album|$artist".lowercase().hashCode().toLong() and 0x7fffffffL) - 1 else t.albumId,
             )
-        })
+        }
+        // doublons : même titre, artiste, album et durée (à 2 s près) → on garde le plus ancien
+        val shown = if (!hideDuplicates) withOverrides else withOverrides
+            .groupBy { t -> listOf(t.title, t.artist, t.album).joinToString("|") { it.lowercase().trim() } + "|" + (t.durationMs + 1000) / 2000 }
+            .values.map { group -> group.minBy { it.dateAdded } }
+        Library.build(shown).copy(hiddenDuplicates = withOverrides.size - shown.size)
     }.stateIn(scope, SharingStarted.Eagerly, Library())
 
     private var observerRegistered = false
