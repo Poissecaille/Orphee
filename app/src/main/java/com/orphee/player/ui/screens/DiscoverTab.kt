@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -81,6 +82,7 @@ fun DiscoverTab() {
     val c = LocalContainer.current
     val st by c.discovery.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { c.discovery.start() }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { c.preview.release() } }
     var showWish by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf<Suggestion?>(null) }
 
@@ -91,7 +93,10 @@ fun DiscoverTab() {
         }
         if (!showWish) Proposals(st) { opened = it } else Wishlist(st.wishlist)
     }
-    opened?.let { s -> AnswerDialog(s, onDismiss = { opened = null }) { yes -> c.discovery.answer(s, yes); opened = null } }
+    opened?.let { s -> AnswerDialog(s, onDismiss = { opened = null }) { yes ->
+        if (c.preview.state.value.key == s.key) c.preview.stop()
+        c.discovery.answer(s, yes); opened = null
+    } }
 }
 
 @Composable
@@ -108,7 +113,7 @@ private fun Proposals(st: com.orphee.player.download.DiscoverState, onOpen: (Sug
                     when {
                         st.searching -> "Recherche en arrière-plan… (une proposition toutes les ~20 s)"
                         st.exhausted -> "Toutes tes sources ont été explorées. Nouvelle recherche dans 24 h."
-                        else -> "Réserve pleine. La recherche reprend quand tu réponds."
+                        else -> "Réserve pleine (100). La recherche reprend quand tu réponds."
                     } + (st.message?.let { "\n$it" } ?: ""),
                     style = PixelType.small, color = p.textDim, modifier = Modifier.weight(1f),
                 )
@@ -135,9 +140,39 @@ private fun Proposals(st: com.orphee.player.download.DiscoverState, onOpen: (Sug
                     OneLine(s.album, PixelType.body, p.text)
                     OneLine(s.artist + (s.year?.let { " · $it" } ?: ""), PixelType.bodySmall, p.textDim)
                     OneLine(s.reason, PixelType.small, p.accent)
+                    PreviewButton(s, Modifier.padding(top = 4.dp))
                 }
                 PixelIcon(PixelIcons.Next, size = 12.dp, tint = p.textDim)
             }
+        }
+    }
+}
+
+/**
+ * Bouton d'extrait : ▶ + nom du morceau le plus populaire de l'album (rang Deezer).
+ * Un appui lance les 30 s, un second arrête ; le fond se remplit avec l'avancement.
+ */
+@Composable
+private fun PreviewButton(s: Suggestion, modifier: Modifier = Modifier) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    val id = s.previewTrackId
+    if (id == null) { OneLine("Extrait en préparation…", PixelType.small, p.textDim, modifier); return }
+    if (id <= 0L || s.previewTitle == null) return
+    val pv by c.preview.state.collectAsStateWithLifecycle()
+    val mine = pv.key == s.key
+    Box(
+        modifier
+            .pixelBox(if (mine) p.accent else p.textDim, p.surface, 2.dp)
+            .clickable { c.preview.toggle(s.key) { c.discovery.previewUrl(id) } },
+    ) {
+        if (mine && pv.progress > 0f) Box(Modifier.matchParentSize().padding(2.dp)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(pv.progress).background(p.accent.copy(alpha = 0.35f)))
+        }
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            PixelIcon(if (mine && !pv.loading) PixelIcons.Pause else PixelIcons.Play, size = 10.dp, tint = if (mine) p.accent else p.text)
+            Spacer(Modifier.width(8.dp))
+            OneLine(if (mine && pv.loading) "Chargement…" else s.previewTitle, PixelType.bodySmall, p.text)
         }
     }
 }
@@ -157,6 +192,7 @@ private fun AnswerDialog(s: Suggestion, onDismiss: () -> Unit, onAnswer: (Boolea
                 Text(s.album, style = PixelType.title, color = p.text, textAlign = TextAlign.Center, maxLines = 2)
                 Text(s.artist + (s.year?.let { " · $it" } ?: ""), style = PixelType.body, color = p.textDim)
                 OneLine("YouTube : ${s.youtubeTitle}", PixelType.small, p.textDim, Modifier.padding(top = 4.dp))
+                PreviewButton(s, Modifier.fillMaxWidth().padding(top = 8.dp))
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PixelButton({ onAnswer(false) }, Modifier.weight(1f), contentPadding = 14.dp) { fg ->

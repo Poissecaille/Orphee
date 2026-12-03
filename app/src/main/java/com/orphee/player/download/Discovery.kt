@@ -35,6 +35,11 @@ data class Suggestion(
     val reason: String,
     val youtubeUrl: String,
     val youtubeTitle: String,
+    /** Album Deezer (pour retrouver l'extrait). */
+    val dzAlbumId: Long? = null,
+    /** Morceau le plus populaire de l'album (rang Deezer) : null = pas encore cherché, -1 = aucun extrait. */
+    val previewTrackId: Long? = null,
+    val previewTitle: String? = null,
 )
 
 data class DiscoverState(
@@ -71,7 +76,7 @@ class Discovery(
     private var job: Job? = null
     private var loaded = false
 
-    private data class Candidate(val artist: String, val album: String, val year: String?, val cover: String?, val reason: String)
+    private data class Candidate(val artist: String, val album: String, val year: String?, val cover: String?, val reason: String, val dzId: Long)
 
     private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
@@ -100,11 +105,14 @@ class Discovery(
     private fun fromJson(w: JSONObject) = Suggestion(
         w.getString("key"), w.getString("artist"), w.getString("album"), w.optString("year").ifBlank { null },
         w.optString("cover").ifBlank { null }, w.optString("reason"), w.getString("yt"), w.optString("ytTitle"),
+        w.optLong("dzAlbum", 0L).takeIf { it != 0L }, w.optLong("pvId", 0L).takeIf { it != 0L },
+        w.optString("pvTitle").ifBlank { null },
     )
 
     private fun toJson(s: Suggestion) = JSONObject().put("key", s.key).put("artist", s.artist).put("album", s.album)
         .put("year", s.year ?: "").put("cover", s.coverUrl ?: "").put("reason", s.reason).put("yt", s.youtubeUrl)
-        .put("ytTitle", s.youtubeTitle)
+        .put("ytTitle", s.youtubeTitle).put("dzAlbum", s.dzAlbumId ?: 0L).put("pvId", s.previewTrackId ?: 0L)
+        .put("pvTitle", s.previewTitle ?: "")
 
     private fun save() {
         val snapshot = _state.value.wishlist
@@ -201,6 +209,7 @@ class Discovery(
         // retire de la réserve ce qui est entre-temps arrivé dans la bibliothèque
         val lib = music.awaitLoaded()
         _state.update { st -> st.copy(pool = st.pool.filterNot { owned(it.artist, it.album, lib) }) }
+        backfillPreviews()
         while (_state.value.pool.size < target) {
             _state.update { it.copy(searching = true, message = null) }
             val found = withContext(Dispatchers.IO) {
@@ -242,7 +251,9 @@ class Discovery(
             if (decided.containsKey(key) || _state.value.wishlist.any { it.key == key } || _state.value.pool.any { it.key == key }) continue
             if (owned(c.artist, c.album, lib) || inDownloads(c.artist, c.album)) continue
             val yt = findYoutubeAlbum(c.artist, c.album) ?: continue
-            return Suggestion(key, c.artist, c.album, c.year, c.cover, c.reason, yt.first, yt.second)
+            val top = runCatching { topTrack(c.dzId) }.getOrNull()
+            return Suggestion(key, c.artist, c.album, c.year, c.cover, c.reason, yt.first, yt.second,
+                c.dzId, top?.first ?: -1L, top?.second)
         }
         return null
     }
@@ -305,15 +316,15 @@ class Discovery(
     /** Ajoute à la file : albums manquants de l'artiste, puis 2 albums de chacun de ses artistes similaires. */
     private fun fillFrom(artistName: String, lib: Library) {
         val id = deezerArtistId(artistName) ?: return
-        deezerAlbums(id).filterNot { owned(artistName, it.title, lib) }.take(3).forEach { (_, title, year, cover) ->
-            queue.addLast(Candidate(artistName, title, year, cover, "Autre album de $artistName"))
+        deezerAlbums(id).filterNot { owned(artistName, it.title, lib) }.take(3).forEach { (dz, title, year, cover) ->
+            queue.addLast(Candidate(artistName, title, year, cover, "Autre album de $artistName", dz))
         }
         val libArtists = lib.artists.map { norm(it.name) }.toSet()
         val related = deezerRelated(id)
         related.forEach { (rid, rname) ->
             val alreadyHave = norm(rname) in libArtists
-            deezerAlbums(rid).filterNot { owned(rname, it.title, lib) }.take(if (alreadyHave) 1 else 2).forEach { (_, title, year, cover) ->
-                queue.addLast(Candidate(rname, title, year, cover, "Similaire à $artistName"))
+            deezerAlbums(rid).filterNot { owned(rname, it.title, lib) }.take(if (alreadyHave) 1 else 2).forEach { (dz, title, year, cover) ->
+                queue.addLast(Candidate(rname, title, year, cover, "Similaire à $artistName", dz))
             }
         }
     }
@@ -342,6 +353,41 @@ class Discovery(
                 it.optString("cover_medium").ifBlank { null }) }
             .distinctBy { norm(it.title) }
     }
+
+    // ---------- Extraits ----------
+
+    /** Morceau le plus populaire de l'album selon le rang Deezer, avec un extrait disponible. */
+    private fun topTrack(albumId: Long): Pair<Long, String>? {
+        val data = JSONObject(get("https://api.deezer.com/album/$albumId/tracks?limit=100")).optJSONArray("data") ?: return null
+        return (0 until data.length()).map { data.getJSONObject(it) }
+            .filter { it.optString("preview").isNotBlank() && it.optBoolean("readable", true) }
+            .maxByOrNull { it.optLong("rank") }
+            ?.let { it.optLong("id") to it.optString("title_short").ifBlank { it.optString("title") } }
+    }
+
+    private fun findDeezerAlbum(artist: String, album: String): Long? {
+        val q = enc("artist:\"$artist\" album:\"$album\"")
+        val data = JSONObject(get("https://api.deezer.com/search/album?q=$q&limit=5")).optJSONArray("data") ?: return null
+        val all = (0 until data.length()).map { data.getJSONObject(it) }
+        return (all.firstOrNull { sameAlbum(it.optString("title"), album) } ?: all.firstOrNull())?.optLong("id")
+    }
+
+    /** Complète en douceur les propositions enregistrées avant l'arrivée des extraits. */
+    private suspend fun backfillPreviews() = withContext(Dispatchers.IO) {
+        for (s in _state.value.pool.filter { it.previewTrackId == null }) {
+            val upd = runCatching {
+                val dz = s.dzAlbumId ?: findDeezerAlbum(s.artist, s.album)
+                val top = dz?.let { topTrack(it) }
+                s.copy(dzAlbumId = dz, previewTrackId = top?.first ?: -1L, previewTitle = top?.second)
+            }.getOrNull() ?: continue
+            _state.update { st -> st.copy(pool = st.pool.map { if (it.key == s.key) upd else it }) }
+        }
+        save()
+    }
+
+    /** URL fraîche de l'extrait de 30 s (les liens Deezer expirent). */
+    fun previewUrl(trackId: Long): String? =
+        JSONObject(get("https://api.deezer.com/track/$trackId")).optString("preview").ifBlank { null }
 
     /** Cherche une playlist YouTube de l'album (de préférence « Album - … » de YouTube Music). */
     private fun findYoutubeAlbum(artist: String, album: String): Pair<String, String>? {
@@ -376,6 +422,7 @@ class Discovery(
 
     private var lastDeezer = 0L
 
+    @Synchronized
     private fun get(url: String): String {
         // au moins 1,5 s entre deux appels Deezer
         val wait = lastDeezer + DEEZER_GAP_MS - System.currentTimeMillis()
@@ -392,7 +439,7 @@ class Discovery(
 
     private companion object {
         const val TAG = "OrpheeDiscover"
-        const val POOL_TARGET = 25
+        const val POOL_TARGET = 100
         const val YT_GAP_MS = 20_000L
         const val DEEZER_GAP_MS = 1_500L
     }
