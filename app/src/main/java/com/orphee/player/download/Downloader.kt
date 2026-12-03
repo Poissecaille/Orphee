@@ -420,6 +420,34 @@ class Downloader(
         startService()
     }
 
+    private val _paused = MutableStateFlow(false)
+    /** File en pause : le titre en cours est interrompu et remis en attente. */
+    val paused: StateFlow<Boolean> = _paused.asStateFlow()
+    @Volatile private var pausingId: String? = null
+
+    fun pauseAll() {
+        _paused.value = true
+        _jobs.value.firstOrNull { !it.finished && it.status != JobStatus.QUEUED }?.let { cur ->
+            pausingId = cur.id
+            runCatching { YoutubeDL.getInstance().destroyProcessById(cur.id) }
+        }
+    }
+
+    fun resumeAll() {
+        _paused.value = false
+        pausingId = null
+        if (_jobs.value.any { it.status == JobStatus.QUEUED }) startService()
+    }
+
+    /** Arrêt définitif : tout ce qui est en attente ou en cours est annulé. */
+    fun cancelAll() {
+        _paused.value = false
+        pausingId = null
+        val current = _jobs.value.firstOrNull { !it.finished && it.status != JobStatus.QUEUED }
+        _jobs.update { l -> l.map { if (it.status == JobStatus.QUEUED) it.copy(status = JobStatus.CANCELED, message = null) else it } }
+        current?.let { cur -> runCatching { YoutubeDL.getInstance().destroyProcessById(cur.id) } }
+    }
+
     fun clearFinished() = _jobs.update { list -> list.filterNot { it.finished } }
 
     private fun update(id: String, f: (DownloadJob) -> DownloadJob) =
@@ -447,7 +475,7 @@ class Downloader(
                 _jobs.update { l -> l.map { if (it.status == JobStatus.QUEUED) it.copy(status = JobStatus.ERROR, message = "Moteur indisponible") else it } }
                 return
             }
-            while (true) {
+            while (!_paused.value) {
                 val next = _jobs.value.firstOrNull { it.status == JobStatus.QUEUED } ?: break
                 onProgress(next, _jobs.value.count { it.status == JobStatus.QUEUED })
                 process(next) { onProgress(_jobs.value.firstOrNull { it.id == next.id }, _jobs.value.count { it.status == JobStatus.QUEUED }) }
@@ -540,7 +568,10 @@ class Downloader(
             }
             withContext(Dispatchers.Main) { music.reload(); onTrackDone?.invoke() }
         } catch (e: YoutubeDL.CanceledException) {
-            update(job.id) { it.copy(status = JobStatus.CANCELED, message = null) }
+            if (pausingId == job.id) {
+                pausingId = null
+                update(job.id) { it.copy(status = JobStatus.QUEUED, progress = 0f, message = null) }
+            } else update(job.id) { it.copy(status = JobStatus.CANCELED, message = null) }
         } catch (e: Exception) {
             Log.e(TAG, "download", e)
             val msg = (e.message ?: e.javaClass.simpleName).lines().lastOrNull { it.contains("ERROR") } ?: e.message

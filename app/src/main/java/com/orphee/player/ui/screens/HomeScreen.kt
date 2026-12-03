@@ -126,10 +126,6 @@ fun HomeScreen(nav: Nav) {
         library.tracks.sortedByDescending { it.dateAdded }.map { it.albumKey }.distinct().take(12)
             .mapNotNull { id -> library.albums.firstOrNull { it.id == id } }
     }
-    val heard = remember(events) { events.map { it.trackId }.toSet() }
-    val forgotten = remember(heard, library) {
-        library.tracks.filter { it.id !in heard }.shuffled(Random(LocalDate.now().toEpochDay() + 7)).take(15)
-    }
     val randomAlbums = remember(library) { library.albums.shuffled().take(10) }
     val current = state.currentId?.let { library.byId[it] }
 
@@ -271,23 +267,6 @@ fun HomeScreen(nav: Nav) {
                     }
                     Text("Historique conservé 30 jours, uniquement sur ce téléphone.", style = PixelType.small,
                         color = p.textDim, modifier = Modifier.padding(top = 8.dp))
-                }
-            }
-        }
-
-        // 9. Oubliés
-        if (forgotten.isNotEmpty()) item {
-            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Pas écoutés depuis un mois", Modifier.weight(1f))
-                PixelIconButton(PixelIcons.Play, { c.player.play(forgotten); nav.open(Routes.PLAYER) }, size = 16.dp)
-            }
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(forgotten, key = { it.id }) { t ->
-                    Column(Modifier.width(96.dp).clickable { c.player.play(forgotten, forgotten.indexOf(t)) }) {
-                        AlbumArt(t, Modifier.fillMaxWidth(), pixels = 24)
-                        OneLine(t.title, PixelType.bodySmall, p.text)
-                        OneLine(t.artist, PixelType.small, p.textDim)
-                    }
                 }
             }
         }

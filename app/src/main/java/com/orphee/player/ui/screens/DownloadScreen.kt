@@ -299,7 +299,23 @@ private fun QueueTab(jobs: List<DownloadJob>) {
     val dl = LocalContainer.current.downloader
     val p = LocalPalette.current
     if (jobs.isEmpty()) { EmptyState("Aucun téléchargement.", PixelIcons.Download, art = com.orphee.player.R.drawable.pl_empty_download); return }
+    val paused by dl.paused.collectAsStateWithLifecycle()
+    var confirmStop by remember { mutableStateOf(false) }
+    val pending = jobs.count { !it.finished }
     LazyColumn(Modifier.fillMaxSize()) {
+        if (pending > 0) item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    if (paused) "En pause · $pending titre(s) en attente" else "$pending titre(s) en cours ou en attente",
+                    style = PixelType.small, color = if (paused) p.accent else p.textDim,
+                )
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (paused) PixelTextButton("Reprendre", { dl.resumeAll() }, icon = PixelIcons.Play, selected = true)
+                    else PixelTextButton("Tout mettre en pause", { dl.pauseAll() }, icon = PixelIcons.Pause)
+                    PixelTextButton("Tout arrêter", { confirmStop = true }, icon = PixelIcons.Close)
+                }
+            }
+        }
         if (jobs.any { it.finished }) item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 PixelTextButton("Effacer les terminés", { dl.clearFinished() }, icon = PixelIcons.Close)
@@ -307,6 +323,24 @@ private fun QueueTab(jobs: List<DownloadJob>) {
         }
         items(jobs, key = { it.id }) { j -> JobCard(j) }
     }
+    if (confirmStop) StopAllDialog(pending, { confirmStop = false }) { dl.cancelAll(); confirmStop = false }
+}
+
+@Composable
+private fun StopAllDialog(count: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val p = LocalPalette.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = { Text("TOUT ARRÊTER ?", style = PixelType.title, color = p.accent) },
+        text = {
+            Text("Les $count téléchargement(s) en cours ou en attente seront annulés. " +
+                "Les titres déjà terminés sont conservés. Tu pourras relancer chaque titre à la main.",
+                style = PixelType.body, color = p.text)
+        },
+        confirmButton = { PixelTextButton("Oui, tout arrêter", onConfirm, selected = true) },
+        dismissButton = { PixelTextButton("Annuler", onDismiss) },
+    )
 }
 
 @Composable
