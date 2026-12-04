@@ -69,15 +69,17 @@ object ShareCard {
         while (tp.textSize > 26f && tp.measureText(label) > labelW - 32) tp.textSize -= 2f
         val ty = labelT + labelH / 2f - (tp.descent() + tp.ascent()) / 2f
         drawFit(c, label, labelL + labelW / 2f, ty, tp, labelW - 32f)
+        // artiste : centré sur la partie crème du bas de la cassette (x=32, y=86, w=174, h=17)
+        val lowT = cy + 86 * scale; val lowH = 17 * scale
+        val ap = Paint().apply { isAntiAlias = false; typeface = title; color = 0xFF1A1A1A.toInt(); textSize = 40f; textAlign = Paint.Align.CENTER }
+        val artist = track.artist.uppercase()
+        while (ap.textSize > 24f && ap.measureText(artist) > labelW - 32) ap.textSize -= 2f
+        drawFit(c, artist, labelL + labelW / 2f, lowT + lowH / 2f - (ap.descent() + ap.ascent()) / 2f, ap, labelW - 32f)
+        // album sous la cassette, puis la date
         val bp = Paint().apply { isAntiAlias = false; typeface = body; color = text; textSize = 64f; textAlign = Paint.Align.CENTER }
-        drawFit(c, listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "), W / 2f, 1262f, bp, W - 120f)
-        // mini égaliseur + date
-        val bars = intArrayOf(3, 6, 4, 8, 5, 7, 2, 6, 4)
-        bars.forEachIndexed { i, h ->
-            for (k in 0 until h) fill(if (k == h - 1) accent else dim, 70 + i * 2 * PX, 1320 - k * PX, 70 + i * 2 * PX + PX, 1320 - k * PX + PX - 2)
-        }
-        val sp = Paint().apply { isAntiAlias = false; typeface = title; color = accent; textSize = 30f; textAlign = Paint.Align.RIGHT }
-        c.drawText(DateFormat.getDateInstance(DateFormat.SHORT).format(Date()), W - 70f, 1320f, sp)
+        if (track.album.isNotBlank()) drawFit(c, track.album, W / 2f, 1262f, bp, W - 120f)
+        val sp = Paint().apply { isAntiAlias = false; typeface = title; color = accent; textSize = 30f; textAlign = Paint.Align.CENTER }
+        c.drawText(DateFormat.getDateInstance(DateFormat.SHORT).format(Date()), W / 2f, 1320f, sp)
         return bmp
     }
 
