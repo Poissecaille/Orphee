@@ -448,7 +448,15 @@ class Downloader(
         current?.let { cur -> runCatching { YoutubeDL.getInstance().destroyProcessById(cur.id) } }
     }
 
-    fun clearFinished() = _jobs.update { list -> list.filterNot { it.finished } }
+    /** Retire de la liste les titres terminés avec succès (les erreurs et annulations restent). */
+    fun clearFinished() = _jobs.update { list -> list.filterNot { it.status == JobStatus.DONE } }
+
+    /** Relance d'un coup tous les titres en erreur. */
+    fun retryErrors() {
+        var any = false
+        _jobs.update { list -> list.map { if (it.status == JobStatus.ERROR) { any = true; it.copy(status = JobStatus.QUEUED, progress = 0f, message = null) } else it } }
+        if (any && !_paused.value) startService()
+    }
 
     private fun update(id: String, f: (DownloadJob) -> DownloadJob) =
         _jobs.update { list ->

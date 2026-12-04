@@ -316,9 +316,12 @@ private fun QueueTab(jobs: List<DownloadJob>) {
                 }
             }
         }
-        if (jobs.any { it.finished }) item {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                PixelTextButton("Effacer les terminés", { dl.clearFinished() }, icon = PixelIcons.Close)
+        val errors = jobs.count { it.status == JobStatus.ERROR }
+        val done = jobs.count { it.status == JobStatus.DONE }
+        if (errors > 0 || done > 0) item {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (errors > 0) PixelTextButton("Réessayer les erreurs ($errors)", { dl.retryErrors() }, icon = PixelIcons.Refresh, selected = true)
+                if (done > 0) PixelTextButton("Effacer les terminés ($done)", { dl.clearFinished() }, icon = PixelIcons.Close)
             }
         }
         items(jobs, key = { it.id }) { j -> JobCard(j) }
