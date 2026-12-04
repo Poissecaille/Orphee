@@ -69,3 +69,35 @@ Notes :
   Réglages → Thème → Mascotte.
 - Supprimés : `pl_mascot_1.png` … `pl_mascot_4.png` (Orphée) et `pl_app_icon.png` (lyre).
 - Icône d'app : générée à partir de `pl_cover_2.png` (cassette) dans `mipmap-*/ic_launcher_fg.png`.
+
+## Mascottes, 3ᵉ lot (2026-12-04)
+
+Mêmes paramètres : `create-image-pixflux` 48×48, `no_background: true`, palette Nothing via `color_image`,
+puis `animate-with-text-v3` (`frame_count: 4`), images 0 à 3 conservées. Planche de comparaison :
+`docs/propositions/mascottes/planche.png` (×4 en plus proche voisin, fond gris #585858).
+
+| Fichier | Taille | Fond | Endpoint | Prompt (base — animation) |
+|---|---|---|---|---|
+| `pl_mascot_k7v2_1.png` … `_4.png` | 48×48 | transparent | pixflux + animate-with-text-v3 | cute audio cassette tape character, front view, perfectly symmetrical, solid filled white and red rectangular body with no holes or cutouts on the sides, the two round tape reels are its eyes, small black arms and legs — dancing happily, bouncing and waving its arms, keep the body shape identical, no holes |
+| `pl_mascot_vinyl_1.png` … `_4.png` | 48×48 | transparent | pixflux + animate-with-text-v3 | cute black vinyl record character, front view, red center label with a happy face on the label, small black arms and legs — swaying side to side and turning slightly, dancing, keep the body shape identical, no holes |
+| `pl_mascot_headphones_1.png` … `_4.png` | 48×48 | transparent | pixflux + animate-with-text-v3 | cute retro headphones character, front view, white headband and red ear cups, small face on the headband, small black legs — bouncing to the rhythm, red ear cups bobbing up and down |
+| `pl_mascot_mic_1.png` … `_4.png` | 48×48 | transparent | pixflux + animate-with-text-v3 | cute retro 1950s chrome microphone character singing, front view, white and grey chrome grille head with a face and open mouth, red band, small black arms — singing, swaying and moving its little arms |
+| `pl_mascot_note_1.png` … `_4.png` | 48×48 | transparent | pixflux + animate-with-text-v3 | cute white eighth note music symbol character, a round white note head with a happy face and red cheeks, a tall straight white stem going up with a single curved flag at the top, small black legs, front view — hopping up and down happily, keep the body shape identical, no holes |
+
+Contrôle Pillow de chaque animation : trous intérieurs (zones transparentes enfermées), composantes
+opaques isolées et IoU des silhouettes entre images successives.
+
+- **k7v2** : 1ʳᵉ génération retenue. Silhouette stable (IoU 0,95–0,98), aucun trou ni pixel isolé.
+  Défaut : les bras et les jambes demandés n'apparaissent pas. La 2ᵉ génération (prompt insistant sur les
+  membres) a des membres mais un boîtier noir et un vide fermé entre les jambes et l'ombre qui apparaît puis
+  disparaît. Elle n'est conservée que dans `docs/propositions/mascottes/k7v2_alt_*.png`.
+- **vinyl** : régénéré, car la 1ʳᵉ version avait de petits trous (1 à 2 px) dans les sillons sur la seule
+  image 0. La version retenue n'a aucun trou (IoU 0,90–0,95).
+- **headphones** : 1ʳᵉ génération, stable (IoU 0,91–0,97), aucun défaut.
+- **mic** : 1ʳᵉ génération, sans trou. L'IoU plus bas (≈0,8) vient des bras qui bougent. Le rendu chromé
+  n'est pas obtenu : le corps est noir et gris foncé.
+- **note** : régénéré, car la 1ʳᵉ version ressemblait à un fantôme et pas à une croche. La version retenue
+  est une vraie croche, avec deux défauts : l'ombre au sol se détache du corps quand la note saute
+  (images 3 et 4) et un trou de 8 px apparaît entre la hampe et le crochet sur l'image 1.
+- **Lisibilité** : vinyl et mic sont surtout noirs et `#282828`. Sur un fond noir ou `#282828`, ils sont
+  presque invisibles : il leur faudra un fond plus clair ou un halo.
