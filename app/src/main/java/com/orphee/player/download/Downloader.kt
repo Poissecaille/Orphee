@@ -141,7 +141,8 @@ class Downloader(
      * (« artiste titre audio ») et téléchargé avec les métadonnées d'origine, dans l'ordre.
      */
     fun importList(list: ImportedList) {
-        val plId = if (settings.settings.value.dlCreatePlaylist) playlists.findOrCreateForSource(list.url, list.name) else null
+        // plus de création automatique de playlist pendant un téléchargement
+        val plId: String? = null
         list.tracks.forEachIndexed { i, t ->
             val meta = TrackMeta(
                 title = t.title, artist = t.artist, album = t.album.orEmpty(),
@@ -230,12 +231,9 @@ class Downloader(
         return result.toList()
     }
 
-    /** Prépare (ou retrouve) la playlist Orphée correspondant à une playlist YouTube. */
-    fun playlistFor(outcome: SearchOutcome): String? {
-        if (!settings.settings.value.dlCreatePlaylist) return null
-        val title = outcome.playlistTitle ?: return null
-        return playlists.findOrCreateForSource(outcome.playlistUrl ?: title, title)
-    }
+    /** Les téléchargements ne créent plus de playlist automatiquement. */
+    @Suppress("UNUSED_PARAMETER")
+    fun playlistFor(outcome: SearchOutcome): String? = null
 
     private val _engine = MutableStateFlow<EngineState>(EngineState.Idle)
     val engine: StateFlow<EngineState> = _engine.asStateFlow()

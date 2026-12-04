@@ -196,8 +196,7 @@ fun DownloadScreen(nav: Nav) {
                                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         OneLine(o.playlistTitle, PixelType.title, p.text)
-                                        Text("${o.results.size} titres · album = nom de la playlist" +
-                                            if (settings.dlCreatePlaylist) " · playlist Orphée créée" else "",
+                                        Text("${o.results.size} titres · album = nom de la playlist",
                                             style = PixelType.bodySmall, color = p.textDim)
                                     }
                                     PixelTextButton("Tout", { batch = o }, icon = PixelIcons.Download)
@@ -241,7 +240,6 @@ fun DownloadScreen(nav: Nav) {
             text = {
                 Text("« ${list.name} » (${list.source}) : chaque titre sera cherché sur YouTube puis converti en MP3, " +
                     "rangé sous son artiste et son album d'origine" +
-                    (if (settings.dlCreatePlaylist) ", et ajouté à une playlist Orphée du même nom" else "") +
                     ". Compte environ 30 s à 1 min par titre. Le résultat YouTube peut parfois être une autre version du morceau.",
                     style = PixelType.body, color = p.textDim)
             },
@@ -461,10 +459,6 @@ private fun OptionsTab(navToDrive: () -> Unit) {
         Text("Ordre de détection : tag YouTube → style de l'artiste dans ta bibliothèque → hashtags / tags de la vidéo (#metalcore…) → iTunes → Deezer.",
             style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 4.dp))
 
-        SectionTitle("Playlists", Modifier.padding(top = 14.dp))
-        ToggleRow("Créer les playlists", "Une playlist YouTube téléchargée devient une playlist Orphée (même ordre)", s.dlCreatePlaylist) { v ->
-            scope.launch { c.settings.setDlCreatePlaylist(v) }
-        }
 
         SectionTitle("Moteur yt-dlp", Modifier.padding(top = 14.dp))
         val engine by c.downloader.engine.collectAsStateWithLifecycle()

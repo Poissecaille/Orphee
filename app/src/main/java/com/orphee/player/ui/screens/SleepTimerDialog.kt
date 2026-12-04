@@ -17,7 +17,7 @@ import com.orphee.player.ui.components.PixelTextButton
 import com.orphee.player.ui.theme.LocalPalette
 import com.orphee.player.ui.theme.PixelType
 
-/** Choix du minuteur de sommeil (fondu sur les 30 dernières secondes, puis pause). */
+/** Choix du minuteur de sommeil (baisse progressive jusqu'à un volume calme, puis fondu et pause). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SleepTimerDialog(onDismiss: () -> Unit) {
@@ -38,7 +38,7 @@ fun SleepTimerDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 PixelTextButton("Fin du titre", { c.sleepTimer.startEndOfTrack(); onDismiss() })
                 Spacer(Modifier.height(8.dp))
-                Text("Le volume baisse doucement sur les 30 dernières secondes. Sur le Glyph, la matrice se vide par le haut.",
+                Text("Le volume baisse très doucement jusqu'à un niveau calme (35 %) et y reste, puis s'éteint en fondu à la fin. Sur le Glyph, la matrice se vide par le haut.",
                     style = PixelType.bodySmall, color = p.textDim)
             }
         },

@@ -59,7 +59,6 @@ private enum class Tab(val label: String, val glyph: PixelGlyph) {
     ALBUMS("Albums", PixelIcons.Disc),
     ARTISTS("Artistes", PixelIcons.Person),
     GENRES("Styles", PixelIcons.Tag),
-    FOLDERS("Dossiers", PixelIcons.Folder),
     PLAYLISTS("Playlists", PixelIcons.Playlist),
 }
 
@@ -70,6 +69,7 @@ fun LibraryScreen(nav: Nav) {
     val library by c.music.library.collectAsStateWithLifecycle()
     val loaded by c.music.loaded.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    if (tab !in Tab.entries.indices) tab = 0
 
     Column(Modifier.fillMaxSize().background(p.background)) {
         Row(
@@ -112,9 +112,6 @@ fun LibraryScreen(nav: Nav) {
                 Tab.ARTISTS -> ArtistsTab(library, nav)
                 Tab.GENRES -> GroupList(library.genres.map { Triple(it.name, "${it.tracks.size} titres", it.name) }, PixelIcons.Tag) {
                     nav.collection(CollectionKind.GENRE, it)
-                }
-                Tab.FOLDERS -> GroupList(library.folders.map { Triple(it.label, "${it.tracks.size} titres", it.key) }, PixelIcons.Folder) {
-                    nav.collection(CollectionKind.FOLDER, it)
                 }
                 Tab.PLAYLISTS -> PlaylistsTab(nav)
             }

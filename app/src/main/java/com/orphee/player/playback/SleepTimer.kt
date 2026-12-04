@@ -17,7 +17,10 @@ data class SleepState(val endAt: Long = 0L, val totalMs: Long = 0L) {
         if (!active || totalMs <= 0) 0f else (1f - remainingMs(now).toFloat() / totalMs).coerceIn(0f, 1f)
 }
 
-/** Minuteur de sommeil : baisse progressive du volume sur les 30 dernières secondes, puis pause. */
+/**
+ * Minuteur de sommeil : le volume baisse très doucement pendant les 3/4 de la durée jusqu'à un
+ * niveau calme (35 %), y reste, puis s'éteint en fondu sur les 30 dernières secondes avant la pause.
+ */
 class SleepTimer(private val player: PlayerConnection, private val scope: CoroutineScope) {
     private val _state = MutableStateFlow(SleepState())
     val state: StateFlow<SleepState> = _state.asStateFlow()
@@ -35,10 +38,16 @@ class SleepTimer(private val player: PlayerConnection, private val scope: Corout
         cancel()
         _state.value = SleepState(System.currentTimeMillis() + ms, ms)
         job = scope.launch {
+            var last = -1f
             while (true) {
-                val left = _state.value.remainingMs()
+                val st = _state.value
+                val left = st.remainingMs()
                 if (left <= 0L) break
-                if (left < FADE_MS) player.setVolume(left.toFloat() / FADE_MS)
+                val frac = st.elapsedFraction()
+                // descente exponentielle (perçue comme régulière par l'oreille), puis palier
+                var level = if (frac < RAMP_PART) Math.pow(SLEEP_LEVEL.toDouble(), (frac / RAMP_PART).toDouble()).toFloat() else SLEEP_LEVEL
+                if (left < FADE_MS) level *= left.toFloat() / FADE_MS
+                if (kotlin.math.abs(level - last) > 0.002f) { player.setVolume(level); last = level }
                 delay(if (left < FADE_MS) 250 else 1_000)
             }
             player.pause()
@@ -54,5 +63,11 @@ class SleepTimer(private val player: PlayerConnection, private val scope: Corout
         _state.value = SleepState()
     }
 
-    private companion object { const val FADE_MS = 30_000L }
+    private companion object {
+        const val FADE_MS = 30_000L
+        /** Volume « pour dormir », relatif au volume du téléphone. */
+        const val SLEEP_LEVEL = 0.35f
+        /** Part de la durée consacrée à la descente. */
+        const val RAMP_PART = 0.75f
+    }
 }
