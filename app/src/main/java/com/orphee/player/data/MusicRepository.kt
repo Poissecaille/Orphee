@@ -34,7 +34,7 @@ data class Library(
     val genres: List<Genre> = emptyList(),
     val folders: List<Folder> = emptyList(),
     val byId: Map<Long, Track> = emptyMap(),
-    /** Copies identiques masquées (même titre, artiste, album et durée). */
+    /** Nombre de copies en double (même titre, artiste, album et durée), masquées ou non. */
     val hiddenDuplicates: Int = 0,
 ) {
     companion object {
@@ -100,10 +100,11 @@ class MusicRepository(
             )
         }
         // doublons : même titre, artiste, album et durée (à 2 s près) → on garde le plus ancien
-        val shown = if (!hideDuplicates) withOverrides else withOverrides
+        val unique = withOverrides
             .groupBy { t -> listOf(t.title, t.artist, t.album).joinToString("|") { it.lowercase().trim() } + "|" + (t.durationMs + 1000) / 2000 }
             .values.map { group -> group.minBy { it.dateAdded } }
-        Library.build(shown).copy(hiddenDuplicates = withOverrides.size - shown.size)
+        val shown = if (hideDuplicates) unique else withOverrides
+        Library.build(shown).copy(hiddenDuplicates = withOverrides.size - unique.size)
     }.stateIn(scope, SharingStarted.Eagerly, Library())
 
     private var observerRegistered = false

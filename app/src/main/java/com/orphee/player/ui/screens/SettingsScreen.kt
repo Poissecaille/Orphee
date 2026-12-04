@@ -101,13 +101,20 @@ fun SettingsScreen(nav: Nav) {
             }
             ToggleRow("Masquer les doublons",
                 "Copies identiques (titre, artiste, album, durée) cachées, fichiers conservés" +
-                    if (library.hiddenDuplicates > 0) " · ${library.hiddenDuplicates} masquée(s)" else "",
+                    if (s.hideDuplicates && library.hiddenDuplicates > 0) " · ${library.hiddenDuplicates} masquée(s)" else "",
                 s.hideDuplicates) { v -> scope.launch { c.settings.setHideDuplicates(v) } }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PixelTextButton(if (scanning) "Scan…" else "Rescanner", { c.music.rescan() }, icon = PixelIcons.Refresh)
                 Spacer(Modifier.width(12.dp))
-                Text("${library.tracks.size} titres", style = PixelType.body, color = p.textDim)
+                Text(
+                    when (val d = library.hiddenDuplicates) {
+                        0 -> "Aucun doublon"
+                        1 -> "1 doublon"
+                        else -> "$d doublons"
+                    } + if (s.hideDuplicates && library.hiddenDuplicates > 0) " (masqués)" else "",
+                    style = PixelType.body, color = p.textDim,
+                )
             }
 
             SectionTitle("Lecture", Modifier.padding(top = 16.dp))
