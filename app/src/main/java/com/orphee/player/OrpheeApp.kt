@@ -49,6 +49,7 @@ class AppContainer(app: Application) {
     val downloader = Downloader(app, settings, music, playlists, scope, lyrics)
     val drive = DriveSync(app, settings, music, scope, lyrics)
     val discovery = Discovery(app, music, history, downloader, scope)
+    val genreAutoFix = com.orphee.player.data.GenreAutoFix(genreOverrides, scope)
     val preview = com.orphee.player.playback.PreviewPlayer(app, player, scope)
     val artistBrowser = com.orphee.player.download.ArtistBrowser()
     val backup = com.orphee.player.drive.BackupManager(app, settings, music, playlists, genreOverrides, history, discovery, drive)

@@ -32,6 +32,44 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Renomme un style, ou le fusionne dans un autre : tous ses titres suivent. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun StyleEditDialog(name: String, tracks: List<Track>, allStyles: List<String>, onDismiss: () -> Unit) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    var target by remember { mutableStateOf(if (name == MetadataGuesser.UNKNOWN_GENRE) "" else name) }
+    val others = allStyles.filter { it != name && it != MetadataGuesser.UNKNOWN_GENRE }
+    val merging = others.any { it.equals(target.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = { Text("STYLE « ${name.uppercase()} »", style = PixelType.title, color = p.text) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Text("Renommer (${tracks.size} titre(s)) :", style = PixelType.bodySmall, color = p.textDim)
+                PixelTextField(target, { target = it }, "Nouveau nom")
+                if (others.isNotEmpty()) {
+                    Text("Ou fusionner dans :", style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        others.forEach { o -> PixelTextButton(o, { target = o }, selected = o.equals(target.trim(), ignoreCase = true)) }
+                    }
+                }
+                if (merging) Text("Les ${tracks.size} titre(s) rejoindront « ${target.trim()} ».",
+                    style = PixelType.bodySmall, color = p.accent, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            PixelTextButton(if (merging) "Fusionner" else "Renommer", {
+                val t = target.trim()
+                if (t.isNotEmpty() && t != name) c.genreOverrides.set(tracks.map { it.id }, t)
+                onDismiss()
+            }, selected = true)
+        },
+        dismissButton = { PixelTextButton("Annuler", onDismiss) },
+    )
+}
+
 /**
  * Change le style d'un ou plusieurs titres : saisie manuelle, suggestions,
  * ou détection automatique en ligne (iTunes / Deezer) titre par titre.

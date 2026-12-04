@@ -110,9 +110,7 @@ fun LibraryScreen(nav: Nav) {
                 Tab.TRACKS -> TracksTab(library, nav)
                 Tab.ALBUMS -> AlbumsTab(library, nav)
                 Tab.ARTISTS -> ArtistsTab(library, nav)
-                Tab.GENRES -> GroupList(library.genres.map { Triple(it.name, "${it.tracks.size} titres", it.name) }, PixelIcons.Tag) {
-                    nav.collection(CollectionKind.GENRE, it)
-                }
+                Tab.GENRES -> GenresTab(library, nav)
                 Tab.PLAYLISTS -> PlaylistsTab(nav)
             }
         }
@@ -190,12 +188,19 @@ private fun AlbumsTab(library: Library, nav: Nav) {
 }
 
 @Composable
-private fun GroupList(rows: List<Triple<String, String, String>>, glyph: PixelGlyph, onOpen: (String) -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun GroupList(
+    rows: List<Triple<String, String, String>>, glyph: PixelGlyph,
+    header: (@Composable () -> Unit)? = null, onLongPress: ((String) -> Unit)? = null, onOpen: (String) -> Unit,
+) {
     val p = LocalPalette.current
     LazyColumn(Modifier.fillMaxSize()) {
+        header?.let { h -> item { h() } }
         items(rows, key = { it.third }) { (title, subtitle, key) ->
             Row(
-                Modifier.fillMaxWidth().clickable { onOpen(key) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth()
+                    .combinedClickable(onClick = { onOpen(key) }, onLongClick = onLongPress?.let { f -> { f(key) } })
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PixelIcon(glyph, size = 22.dp, tint = p.accent)
@@ -205,6 +210,45 @@ private fun GroupList(rows: List<Triple<String, String, String>>, glyph: PixelGl
                     OneLine(subtitle, PixelType.bodySmall, p.textDim)
                 }
             }
+        }
+    }
+}
+
+/** Onglet Styles : appui long = renommer / fusionner ; détection auto des « Sans genre ». */
+@Composable
+private fun GenresTab(library: Library, nav: Nav) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    var editing by remember { mutableStateOf<String?>(null) }
+    val fix by c.genreAutoFix.state.collectAsStateWithLifecycle()
+    val unknown = library.genres.firstOrNull { it.name == com.orphee.player.download.MetadataGuesser.UNKNOWN_GENRE }
+    GroupList(
+        library.genres.map { Triple(it.name, "${it.tracks.size} titres", it.name) }, PixelIcons.Tag,
+        header = {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text("Appui long sur un style pour le renommer ou le fusionner.", style = PixelType.small, color = p.textDim)
+                if (fix.running) {
+                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Détection des styles : ${fix.done}/${fix.total} · ${fix.found} trouvé(s)",
+                            style = PixelType.bodySmall, color = p.accent, modifier = Modifier.weight(1f))
+                        PixelTextButton("Arrêter", { c.genreAutoFix.cancel() }, icon = PixelIcons.Close)
+                    }
+                } else {
+                    if (fix.finished) Text("Dernière détection : ${fix.found}/${fix.total} titre(s) reclassé(s).",
+                        style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 4.dp))
+                    if (unknown != null) PixelTextButton(
+                        "Détecter le style des ${unknown.tracks.size} « Sans genre »",
+                        { c.genreAutoFix.run(unknown.tracks) }, icon = PixelIcons.Search,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+        },
+        onLongPress = { editing = it },
+    ) { nav.collection(CollectionKind.GENRE, it) }
+    editing?.let { name ->
+        library.genres.firstOrNull { it.name == name }?.let { g ->
+            StyleEditDialog(g.name, g.tracks, library.genres.map { it.name }) { editing = null }
         }
     }
 }

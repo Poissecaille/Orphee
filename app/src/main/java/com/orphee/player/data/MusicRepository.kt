@@ -86,7 +86,7 @@ class MusicRepository(
             t.durationMs >= minSec * 1000L &&
                 (scanAll || folders.any { f -> t.volume == f.volume && t.relativePath.startsWith(f.relativePath, ignoreCase = true) })
         }
-        val withOverrides = filtered.map { t ->
+        val withOverrides0 = filtered.map { t ->
             val o = overrides[t.id] ?: return@map t
             val artist = o.artist ?: t.artist
             val album = o.album ?: t.album
@@ -99,6 +99,8 @@ class MusicRepository(
                 albumKey = if (o.album != null || o.artist != null) -("$album|$artist".lowercase().hashCode().toLong() and 0x7fffffffL) - 1 else t.albumId,
             )
         }
+        // styles : « nordic » → « Nordic », variantes d'écriture regroupées
+        val withOverrides = GenreNames.canonicalize(withOverrides0)
         // doublons : même titre, artiste, album et durée (à 2 s près) → on garde le plus ancien
         val unique = withOverrides
             .groupBy { t -> listOf(t.title, t.artist, t.album).joinToString("|") { it.lowercase().trim() } + "|" + (t.durationMs + 1000) / 2000 }
