@@ -26,7 +26,7 @@ object PixelLabArt {
     /** Mascottes « univers cassette » : id → images de l'animation. */
     val mascots: Map<String, IntArray> = linkedMapOf(
         "walkman" to intArrayOf(R.drawable.pl_mascot_walkman_1, R.drawable.pl_mascot_walkman_2, R.drawable.pl_mascot_walkman_3, R.drawable.pl_mascot_walkman_4),
-        "k7" to intArrayOf(R.drawable.pl_mascot_k7v2_1, R.drawable.pl_mascot_k7v2_2, R.drawable.pl_mascot_k7v2_3, R.drawable.pl_mascot_k7v2_4),
+        "k7" to intArrayOf(R.drawable.pl_mascot_k7v3_1, R.drawable.pl_mascot_k7v3_2, R.drawable.pl_mascot_k7v3_3, R.drawable.pl_mascot_k7v3_4),
         "boombox" to intArrayOf(R.drawable.pl_mascot_boombox_1, R.drawable.pl_mascot_boombox_2, R.drawable.pl_mascot_boombox_3, R.drawable.pl_mascot_boombox_4),
         "headphones" to intArrayOf(R.drawable.pl_mascot_headphones_1, R.drawable.pl_mascot_headphones_2, R.drawable.pl_mascot_headphones_3, R.drawable.pl_mascot_headphones_4),
         "vinyl" to intArrayOf(R.drawable.pl_mascot_vinyl_1, R.drawable.pl_mascot_vinyl_2, R.drawable.pl_mascot_vinyl_3, R.drawable.pl_mascot_vinyl_4),
