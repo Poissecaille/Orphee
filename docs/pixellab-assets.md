@@ -51,7 +51,7 @@ Abandon des références à Orphée (lyre, personnage grec) au profit d'un unive
 | Fichier | Taille | Fond | Endpoint | Prompt |
 |---|---|---|---|---|
 | `pl_cover_5.png` (remplace la lyre) | 64×64 | opaque | create-image-pixflux | album cover, retro headphones on dark background, white and red, minimalist |
-| `pl_mascot_k7_1.png` … `_4.png` | 48×48 | transparent | create-image-pixflux puis animate-with-text-v3 (`frame_count: 4`) | base : cute white and red retro audio cassette tape character with small black arms and legs, the two tape reels are its eyes, standing, front view — animation : dancing happily, bouncing and waving its arms |
+| `pl_mascot_k7_1.png` … `_4.png` (supprimés, remplacés par k7v2) | 48×48 | transparent | create-image-pixflux puis animate-with-text-v3 (`frame_count: 4`) | base : cute white and red retro audio cassette tape character with small black arms and legs, the two tape reels are its eyes, standing, front view — animation : dancing happily, bouncing and waving its arms |
 | `pl_mascot_walkman_1.png` … `_4.png` | 48×48 | transparent | create-image-pixflux puis animate-with-text-v3 (`frame_count: 4`) | base : cute retro portable cassette player walkman character with red headphones on top, small arms and legs, white and red, front view — animation : swaying side to side to the rhythm, headphones bobbing |
 | `pl_mascot_boombox_1.png` … `_4.png` | 48×48 | transparent | create-image-pixflux puis animate-with-text-v3 (`frame_count: 4`) | base : cute small retro boombox ghettoblaster character with two round speakers, white and red with black, small legs, front view — animation : idle, speakers pulsing to the beat, slight bounce |
 

@@ -140,21 +140,25 @@ fun SettingsScreen(nav: Nav) {
             }
             Spacer(Modifier.height(10.dp))
             Label("Mascotte")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                com.orphee.player.ui.components.PixelLabArt.mascots.keys.forEach { id ->
+            com.orphee.player.ui.components.PixelLabArt.mascots.keys.chunked(4).forEach { rowIds ->
+            Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowIds.forEach { id ->
                     val selected = id == s.mascot
                     Column(
                         Modifier.weight(1f)
-                            .pixelBox(if (selected) p.accent else p.surfaceHigh, p.surface)
+                            .pixelBox(if (selected) p.accent else p.surfaceHigh, p.surfaceHigh)
                             .clickable { scope.launch { c.settings.setMascot(id) } }
                             .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        com.orphee.player.ui.components.Mascot(64.dp, id = id)
+                        com.orphee.player.ui.components.Mascot(56.dp, id = id)
                         Text(com.orphee.player.ui.components.PixelLabArt.mascotLabels[id] ?: id,
                             style = PixelType.label, color = if (selected) p.accent else p.text)
                     }
                 }
+                // cases vides pour garder la même largeur sur la dernière ligne
+                repeat(4 - rowIds.size) { Spacer(Modifier.weight(1f)) }
+            }
             }
             Spacer(Modifier.height(10.dp))
             Label("Pochettes")
