@@ -114,7 +114,7 @@ private fun Proposals(st: com.orphee.player.download.DiscoverState, onOpen: (Sug
                         st.searching -> "Recherche en arrière-plan… (une proposition toutes les ~20 s)"
                         st.exhausted -> "Toutes tes sources ont été explorées. Nouvelle recherche dans 24 h."
                         else -> "Réserve pleine (100). La recherche reprend quand tu réponds."
-                    } + (st.message?.let { "\n$it" } ?: ""),
+                    } + "\nGlisse → pour « À télécharger », ← pour oublier." + (st.message?.let { "\n$it" } ?: ""),
                     style = PixelType.small, color = p.textDim, modifier = Modifier.weight(1f),
                 )
                 PixelIconButton(PixelIcons.Refresh, { c.discovery.refresh() }, size = 14.dp, tint = p.textDim)
@@ -130,20 +130,64 @@ private fun Proposals(st: com.orphee.player.download.DiscoverState, onOpen: (Sug
             }
         }
         items(items, key = { it.key }) { s ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onOpen(s) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RemoteCover(s.coverUrl, s.key, Modifier.size(56.dp), pixels = 24)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    OneLine(s.album, PixelType.body, p.text)
-                    OneLine(s.artist + (s.year?.let { " · $it" } ?: ""), PixelType.bodySmall, p.textDim)
-                    OneLine(s.reason, PixelType.small, p.accent)
-                    PreviewButton(s, Modifier.padding(top = 4.dp))
+            SwipeProposal(s, onOpen)
+        }
+    }
+}
+
+/** Ligne de proposition : glisser vers la droite = « À télécharger », vers la gauche = oublier (comme « Non »). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeProposal(s: Suggestion, onOpen: (Suggestion) -> Unit) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { v ->
+            when (v) {
+                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> {
+                    if (c.preview.state.value.key == s.key) c.preview.stop()
+                    c.discovery.answer(s, true); true
                 }
-                PixelIcon(PixelIcons.Next, size = 12.dp, tint = p.textDim)
+                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> {
+                    if (c.preview.state.value.key == s.key) c.preview.stop()
+                    c.discovery.answer(s, false); true
+                }
+                else -> false
             }
+        },
+        // il faut glisser franchement (40 % de la largeur) pour éviter les gestes accidentels
+        positionalThreshold = { it * 0.4f },
+    )
+    androidx.compose.material3.SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val dir = state.dismissDirection
+            val yes = dir == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            if (dir != androidx.compose.material3.SwipeToDismissBoxValue.Settled) Row(
+                Modifier.fillMaxSize().background(if (yes) p.accent else p.surfaceHigh).padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (yes) Arrangement.Start else Arrangement.End,
+            ) {
+                val fg = if (yes) p.onAccent else p.text
+                PixelIcon(if (yes) PixelIcons.Download else PixelIcons.Close, size = 16.dp, tint = fg)
+                Spacer(Modifier.width(10.dp))
+                Text(if (yes) "À TÉLÉCHARGER" else "OUBLIER", style = PixelType.title, color = fg)
+            }
+        },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(p.background).clickable { onOpen(s) }.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RemoteCover(s.coverUrl, s.key, Modifier.size(56.dp), pixels = 24)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                OneLine(s.album, PixelType.body, p.text)
+                OneLine(s.artist + (s.year?.let { " · $it" } ?: ""), PixelType.bodySmall, p.textDim)
+                OneLine(s.reason, PixelType.small, p.accent)
+                PreviewButton(s, Modifier.padding(top = 4.dp))
+            }
+            PixelIcon(PixelIcons.Next, size = 12.dp, tint = p.textDim)
         }
     }
 }
