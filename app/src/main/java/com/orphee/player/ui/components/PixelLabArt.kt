@@ -30,10 +30,9 @@ object PixelLabArt {
         "boombox" to intArrayOf(R.drawable.pl_mascot_boombox_1, R.drawable.pl_mascot_boombox_2, R.drawable.pl_mascot_boombox_3, R.drawable.pl_mascot_boombox_4),
         "headphones" to intArrayOf(R.drawable.pl_mascot_headphones_1, R.drawable.pl_mascot_headphones_2, R.drawable.pl_mascot_headphones_3, R.drawable.pl_mascot_headphones_4),
         "vinyl" to intArrayOf(R.drawable.pl_mascot_vinyl_1, R.drawable.pl_mascot_vinyl_2, R.drawable.pl_mascot_vinyl_3, R.drawable.pl_mascot_vinyl_4),
-        "mic" to intArrayOf(R.drawable.pl_mascot_mic_1, R.drawable.pl_mascot_mic_2, R.drawable.pl_mascot_mic_3, R.drawable.pl_mascot_mic_4),
     )
     val mascotLabels = mapOf("walkman" to "Walkman", "k7" to "K7", "boombox" to "Boombox",
-        "headphones" to "Casque", "vinyl" to "Vinyle", "mic" to "Micro")
+        "headphones" to "Casque", "vinyl" to "Vinyle")
     fun coverFor(seed: Long) = covers[Math.floorMod(seed, covers.size.toLong()).toInt()]
 }
 
