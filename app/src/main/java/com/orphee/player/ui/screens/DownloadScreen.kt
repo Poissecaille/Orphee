@@ -305,9 +305,14 @@ private fun QueueTab(jobs: List<DownloadJob>) {
     LazyColumn(Modifier.fillMaxSize()) {
         if (pending > 0) item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val waitingNet by dl.waitingNetwork.collectAsStateWithLifecycle()
                 Text(
-                    if (paused) "En pause · $pending titre(s) en attente" else "$pending titre(s) en cours ou en attente",
-                    style = PixelType.small, color = if (paused) p.accent else p.textDim,
+                    when {
+                        paused -> "En pause · $pending titre(s) en attente"
+                        waitingNet -> "Pas d'Internet · reprise automatique au retour du réseau ($pending en attente)"
+                        else -> "$pending titre(s) en cours ou en attente"
+                    },
+                    style = PixelType.small, color = if (paused || waitingNet) p.accent else p.textDim,
                 )
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (paused) PixelTextButton("Reprendre", { dl.resumeAll() }, icon = PixelIcons.Play, selected = true)

@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -74,6 +77,10 @@ data class DownloadJob(
     val stageStartedAt: Long = System.currentTimeMillis(),
     /** Étape pendant laquelle l'erreur est survenue. */
     val failedStage: JobStatus? = null,
+    /** Nouvelles tentatives automatiques déjà faites après une erreur réseau. */
+    val attempts: Int = 0,
+    /** Pas de nouvel essai avant cet instant (ms). */
+    val retryAt: Long = 0L,
 ) {
     val finished get() = status == JobStatus.DONE || status == JobStatus.ERROR || status == JobStatus.CANCELED
 }
@@ -235,7 +242,102 @@ class Downloader(
     private val _updating = MutableStateFlow(false)
     val updating: StateFlow<Boolean> = _updating.asStateFlow()
 
+    private val queueFile get() = File(context.filesDir, "download-queue.json")
+
+    private fun JSONObject.optStr(k: String) = optString(k).ifBlank { null }
+
+    private fun writeQueue(list: List<DownloadJob>, paused: Boolean) {
+        val arr = org.json.JSONArray()
+        list.forEach { j ->
+            arr.put(JSONObject().apply {
+                put("id", j.id); put("url", j.url); put("title", j.displayTitle); put("status", j.status.name)
+                put("attempts", j.attempts); put("keep", j.keepOriginalArtist)
+                j.albumOverride?.let { put("albumOverride", it) }
+                j.forcedArtist?.let { put("forcedArtist", it) }
+                j.message?.let { put("message", it) }
+                j.failedStage?.let { put("failedStage", it.name) }
+                j.meta?.let { m ->
+                    put("meta", JSONObject().put("title", m.title).put("artist", m.artist).put("album", m.album)
+                        .put("genre", m.genre).put("year", m.year ?: 0).put("track", m.trackNumber ?: 0))
+                }
+                j.playlist?.let { l -> put("playlist", JSONObject().put("id", l.playlistId).put("name", l.name).put("index", l.index)) }
+            })
+        }
+        val tmp = File(queueFile.path + ".tmp")
+        tmp.writeText(JSONObject().put("paused", paused).put("jobs", arr).toString())
+        tmp.renameTo(queueFile)
+    }
+
+    private fun restoreQueue() = runCatching {
+        if (!queueFile.exists()) return@runCatching
+        val o = JSONObject(queueFile.readText())
+        val arr = o.optJSONArray("jobs") ?: return@runCatching
+        val list = (0 until arr.length()).map { i ->
+            val j = arr.getJSONObject(i)
+            val st = runCatching { JobStatus.valueOf(j.getString("status")) }.getOrDefault(JobStatus.QUEUED)
+            DownloadJob(
+                id = j.getString("id"), url = j.getString("url"), displayTitle = j.optString("title"),
+                meta = j.optJSONObject("meta")?.let { m ->
+                    TrackMeta(m.getString("title"), m.getString("artist"), m.getString("album"), m.getString("genre"),
+                        m.optInt("year").takeIf { it > 0 }, m.optInt("track").takeIf { it > 0 })
+                },
+                albumOverride = j.optStr("albumOverride"),
+                playlist = j.optJSONObject("playlist")?.let { l -> PlaylistLink(l.getString("id"), l.getString("name"), l.getInt("index")) },
+                forcedArtist = j.optStr("forcedArtist"),
+                keepOriginalArtist = j.optBoolean("keep", true),
+                // un titre interrompu en plein traitement repart du début
+                status = if (st == JobStatus.ERROR || st == JobStatus.CANCELED) st else JobStatus.QUEUED,
+                message = if (st == JobStatus.ERROR) j.optStr("message") else null,
+                failedStage = j.optStr("failedStage")?.let { n -> runCatching { JobStatus.valueOf(n) }.getOrNull() },
+                attempts = j.optInt("attempts"),
+            )
+        }
+        _jobs.value = list
+        _paused.value = o.optBoolean("paused", false)
+    }.onFailure { Log.w(TAG, "restore queue", it) }
+
+    /** À l'ouverture de l'app : relance la file restaurée (après une mise à jour par exemple). */
+    fun resumeIfPending() {
+        if (!_paused.value && _jobs.value.any { it.status == JobStatus.QUEUED }) startService()
+    }
+
+    // ---------- Réseau ----------
+
+    private val _waitingNetwork = MutableStateFlow(false)
+    /** La file attend le retour d'Internet. */
+    val waitingNetwork: StateFlow<Boolean> = _waitingNetwork.asStateFlow()
+
+    private fun isOnline(): Boolean {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    private val networkError = Regex(
+        "Errno (7|101|103|104|110|111|113)|No address associated|Temporary failure in name resolution|" +
+            "Network is unreachable|timed? ?out|Connection (reset|refused|aborted)|TransportError|" +
+            "Remote end closed|IncompleteRead|HTTP Error 5\\d\\d|SSL: ",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val _jobs = MutableStateFlow<List<DownloadJob>>(emptyList())
+    private val _paused = MutableStateFlow(false)
+    /** File en pause : le titre en cours est interrompu et remis en attente. */
+    val paused: StateFlow<Boolean> = _paused.asStateFlow()
+
+    init {
+        restoreQueue()
+        // La file (hors titres réussis) est enregistrée à chaque changement d'état, pour survivre
+        // à une mise à jour de l'app ou à un arrêt du processus.
+        scope.launch(Dispatchers.IO) {
+            combine(_jobs, _paused) { l, p -> l.filter { it.status != JobStatus.DONE } to p }
+                .map { (l, p) -> Triple(l.map { Triple(it.id, it.status, it.attempts) }, p, l) }
+                .distinctUntilChanged { a, b -> a.first == b.first && a.second == b.second }
+                .map { it.third to it.second }
+                .collect { (l, p) -> runCatching { writeQueue(l, p) }.onFailure { Log.w(TAG, "save queue", it) } }
+        }
+    }
     val jobs: StateFlow<List<DownloadJob>> = _jobs.asStateFlow()
 
     /** Appelé à chaque titre enregistré (animation Glyph). */
@@ -416,13 +518,10 @@ class Downloader(
     }
 
     fun retry(id: String) {
-        update(id) { it.copy(status = JobStatus.QUEUED, progress = 0f, message = null) }
-        startService()
+        update(id) { it.copy(status = JobStatus.QUEUED, progress = 0f, message = null, attempts = 0, retryAt = 0L) }
+        if (!_paused.value) startService()
     }
 
-    private val _paused = MutableStateFlow(false)
-    /** File en pause : le titre en cours est interrompu et remis en attente. */
-    val paused: StateFlow<Boolean> = _paused.asStateFlow()
     @Volatile private var pausingId: String? = null
 
     fun pauseAll() {
@@ -454,7 +553,7 @@ class Downloader(
     /** Relance d'un coup tous les titres en erreur. */
     fun retryErrors() {
         var any = false
-        _jobs.update { list -> list.map { if (it.status == JobStatus.ERROR) { any = true; it.copy(status = JobStatus.QUEUED, progress = 0f, message = null) } else it } }
+        _jobs.update { list -> list.map { if (it.status == JobStatus.ERROR) { any = true; it.copy(status = JobStatus.QUEUED, progress = 0f, message = null, attempts = 0, retryAt = 0L) } else it } }
         if (any && !_paused.value) startService()
     }
 
@@ -484,7 +583,25 @@ class Downloader(
                 return
             }
             while (!_paused.value) {
-                val next = _jobs.value.firstOrNull { it.status == JobStatus.QUEUED } ?: break
+                val queued = _jobs.value.filter { it.status == JobStatus.QUEUED }
+                if (queued.isEmpty()) break
+                if (!isOnline()) {
+                    // pas d'Internet : on attend sans consommer d'essai
+                    _waitingNetwork.value = true
+                    val first = queued.first()
+                    update(first.id) { it.copy(message = "En attente du réseau…") }
+                    onProgress(_jobs.value.firstOrNull { it.id == first.id }, queued.size)
+                    while (!isOnline() && !_paused.value) kotlinx.coroutines.delay(3_000)
+                    _waitingNetwork.value = false
+                    update(first.id) { if (it.message == "En attente du réseau…") it.copy(message = null) else it }
+                    continue
+                }
+                val now = System.currentTimeMillis()
+                val next = queued.firstOrNull { it.retryAt <= now }
+                if (next == null) {
+                    kotlinx.coroutines.delay((queued.minOf { it.retryAt } - now).coerceIn(500L, 2_000L))
+                    continue
+                }
                 onProgress(next, _jobs.value.count { it.status == JobStatus.QUEUED })
                 process(next) { onProgress(_jobs.value.firstOrNull { it.id == next.id }, _jobs.value.count { it.status == JobStatus.QUEUED }) }
             }
@@ -583,7 +700,28 @@ class Downloader(
         } catch (e: Exception) {
             Log.e(TAG, "download", e)
             val msg = (e.message ?: e.javaClass.simpleName).lines().lastOrNull { it.contains("ERROR") } ?: e.message
-            update(job.id) { it.copy(status = JobStatus.ERROR, message = msg?.take(200)) }
+            val attempts = _jobs.value.firstOrNull { it.id == job.id }?.attempts ?: 0
+            val full = generateSequence<Throwable>(e) { it.cause }.take(4).joinToString(" ") { it.message.orEmpty() }
+            val offline = !isOnline()
+            when {
+                // coupure réseau : le titre est remis en attente, sans compter d'essai
+                offline -> update(job.id) {
+                    it.copy(status = JobStatus.QUEUED, progress = 0f, retryAt = 0L, message = "Réseau coupé : reprise automatique")
+                }
+                // erreur réseau passagère : jusqu'à 3 nouveaux essais espacés (30 s, 60 s, 90 s)
+                networkError.containsMatchIn(full) && attempts < MAX_RETRIES -> {
+                    val n = attempts + 1
+                    update(job.id) {
+                        it.copy(status = JobStatus.QUEUED, progress = 0f, attempts = n,
+                            retryAt = System.currentTimeMillis() + RETRY_STEP_MS * n,
+                            message = "Erreur réseau : nouvel essai $n/$MAX_RETRIES dans ${RETRY_STEP_MS * n / 1000} s")
+                    }
+                }
+                else -> update(job.id) {
+                    it.copy(status = JobStatus.ERROR, message = (msg?.take(200) ?: "") +
+                        if (attempts > 0) " (après $attempts nouvel(s) essai(s))" else "")
+                }
+            }
         } finally {
             out.deleteRecursively()
             tick()
@@ -602,5 +740,9 @@ class Downloader(
 
     private fun shellQuote(s: String) = "'" + s.replace("'", "'\"'\"'") + "'"
 
-    private companion object { const val TAG = "OrpheeDL" }
+    private companion object {
+        const val TAG = "OrpheeDL"
+        const val MAX_RETRIES = 3
+        const val RETRY_STEP_MS = 30_000L
+    }
 }

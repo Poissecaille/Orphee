@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity() {
         container.player.connect()
         if (!permissionGranted) requestPermissions()
         handleShare(intent)
+        // file de téléchargements restaurée (après une mise à jour par ex.) : on la relance
+        container.downloader.resumeIfPending()
         // propositions « Découvrir » : remplissage doux en arrière-plan peu après l'ouverture
         container.scope.launch { kotlinx.coroutines.delay(30_000); if (hasAudioPermission()) container.discovery.start() }
 
