@@ -123,3 +123,48 @@ tableau précédent et sa remarque de lisibilité ne s'appliquent plus.
 - Les petits bras demandés sont à peine visibles (le support du micro en tient lieu). Les touches rouges se
   limitent à la bouche.
 - Planche : `docs/propositions/mascottes/micro.png` (×4, fond `#202020`). Le micro est bien lisible sur fond noir.
+
+## Cassette rétro vintage k7v3 (2026-12-04, 5ᵉ lot)
+
+Nouvelle cassette dans le style de `docs/propositions/partage/prop_b.png` (boîtier anthracite, étiquette
+crème à bandes orange et rouge). Les fichiers `pl_mascot_k7v2_*` ne sont pas modifiés.
+
+| Fichier | Taille | Fond | Endpoint | Prompt (base — animation) |
+|---|---|---|---|---|
+| `pl_mascot_k7v3_1.png` … `_4.png` | 48×48 | transparent | create-image-pixflux (sans `color_image`, sans init) + animate-with-text-v3 (`frame_count: 4`) | cute chibi cassette tape character mascot standing on two short black legs with two small black arms raised, front view, symmetrical, dark charcoal plastic body, cream label with orange and red 80s stripes, the two light round tape reels are its big eyes, small smiling mouth under the reels, high contrast — dancing happily, bouncing, waving its small arms, keep the body shape identical, no holes |
+
+**Essais de base** (dans `docs/propositions/mascottes/k7v3_essai_*.png`) :
+
+- **1 à 3** : prompt « mascot » détaillé.
+  - 1 : `init_image` = `prop_b.png` réduit à 44×28, force 300.
+  - 2 : même `init_image`, force 150.
+  - 3 : sans init.
+
+  Les trois donnent une simple cassette, sans visage ni membres : l'init domine.
+- **4** : init construit à la main (prop_b réduit, bras et jambes noirs dessinés, liseré clair). Donne des
+  membres, mais pas de bouche, et les jambes sont détachées.
+- **5** : prompt « chibi », sans init. Symétrique avec deux bras, mais sans bouche.
+- **6, retenu** : même prompt que 5. Les bobines font les yeux, il a un sourire, des jambes et un rendu
+  anthracite et crème fidèle à prop_b. En revanche, un seul bras est visible : il n'est donc pas tout à fait
+  symétrique.
+
+Six essais au lieu de trois : aucun des trois premiers n'avait de visage ni de membres.
+
+**Animation et contrôle Pillow :**
+
+1. **1ʳᵉ animation** : le vide fermé entre les jambes et l'ombre au sol faisait un trou de 35 à 43 px.
+   Sur l'image 2, l'ombre se détachait du corps (90 px isolés).
+2. **Correction de la base** : j'ai retiré l'ombre au sol de l'image de base (couleurs grises des lignes
+   37 et suivantes), puis comblé 5 px dans les chaussures.
+3. **2ᵉ animation** : un seul trou de 5 px, dans une chaussure sur l'image 0, comblé avec la couleur
+   voisine (seuil porté à 5 px). Résultat : aucun trou, aucun pixel isolé, IoU 0,87–0,95.
+4. **Liseré** : j'ai ajouté un liseré clair de 1 px (`#8C8E9B`) autour de la silhouette pour la
+   lisibilité sur fond noir. Il reste discret sur fond clair.
+
+**Défauts restants :**
+
+- La bouche change de forme d'une image à l'autre (à peine visible sur l'image 4).
+- Le bras droit n'apparaît que par moments.
+
+Planche : `docs/propositions/mascottes/k7v3.png` (×4, moitié gauche sur fond `#202020`, moitié droite sur
+fond `#F4F1EA`).
