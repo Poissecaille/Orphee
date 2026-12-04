@@ -101,3 +101,25 @@ opaques isolées et IoU des silhouettes entre images successives.
   (images 3 et 4) et un trou de 8 px apparaît entre la hampe et le crochet sur l'image 1.
 - **Lisibilité** : vinyl et mic sont surtout noirs et `#282828`. Sur un fond noir ou `#282828`, ils sont
   presque invisibles : il leur faudra un fond plus clair ou un halo.
+
+## Micro refait (2026-12-04, 4ᵉ lot)
+
+Remplace `pl_mascot_mic_1.png` … `_4.png` du 3ᵉ lot (trop sombre, visage raté). La ligne « mic » du
+tableau précédent et sa remarque de lisibilité ne s'appliquent plus.
+
+| Fichier | Taille | Fond | Endpoint | Prompt (base — animation) |
+|---|---|---|---|---|
+| `pl_mascot_mic_1.png` … `_4.png` | 48×48 | transparent | create-image-pixflux (**sans** `color_image`) + animate-with-text-v3 (`frame_count: 4`) | cute retro 1950s chrome microphone character, shiny light silver and white metal grille head, big friendly expressive face with large round eyes and a smiling open mouth on the grille, small red accents, small arms, front view, bright and light colored — singing happily, swaying gently, keep the body shape identical, no holes |
+
+- 3 essais de base avec le même prompt. L'essai 1 est retenu : c'est le plus clair (luminance moyenne 133,
+  contre 111 et 118) et son visage est le plus lisible (deux grands yeux, bouche ouverte rouge). Les essais
+  non retenus sont dans `docs/propositions/mascottes/mic_essai_2.png` et `mic_essai_3.png`.
+- Stabilité : IoU 0,95–0,98 entre images. En revanche, les perforations de la grille latérale sortent en
+  pixels **transparents** (trous de 1 à 3 px) dont le nombre varie d'une image à l'autre. Le défaut est
+  déjà présent dans l'image de base. Une 2ᵉ animation a donné le même résultat.
+- Correction locale avec Pillow sur la 1ʳᵉ animation : chaque zone transparente enfermée de 4 px au plus
+  est remplie avec la couleur voisine la plus fréquente (13, 5, 13 et 2 px selon l'image). Résultat : aucun
+  trou, IoU 0,97–0,99.
+- Les petits bras demandés sont à peine visibles (le support du micro en tient lieu). Les touches rouges se
+  limitent à la bouche.
+- Planche : `docs/propositions/mascottes/micro.png` (×4, fond `#202020`). Le micro est bien lisible sur fond noir.
