@@ -139,9 +139,6 @@ fun StorageCard(stats: StorageStats) {
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text("Pas écoutés depuis 30 jours : ${stats.unheard.size} titres · ${formatBytes(stats.unheardBytes)}",
-            style = PixelType.body, color = p.text)
     }
 }
 
