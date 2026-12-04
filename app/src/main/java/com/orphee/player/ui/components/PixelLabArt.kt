@@ -28,12 +28,12 @@ object PixelLabArt {
         "walkman" to intArrayOf(R.drawable.pl_mascot_walkman_1, R.drawable.pl_mascot_walkman_2, R.drawable.pl_mascot_walkman_3, R.drawable.pl_mascot_walkman_4),
         "k7" to intArrayOf(R.drawable.pl_mascot_k7v2_1, R.drawable.pl_mascot_k7v2_2, R.drawable.pl_mascot_k7v2_3, R.drawable.pl_mascot_k7v2_4),
         "boombox" to intArrayOf(R.drawable.pl_mascot_boombox_1, R.drawable.pl_mascot_boombox_2, R.drawable.pl_mascot_boombox_3, R.drawable.pl_mascot_boombox_4),
+        "headphones" to intArrayOf(R.drawable.pl_mascot_headphones_1, R.drawable.pl_mascot_headphones_2, R.drawable.pl_mascot_headphones_3, R.drawable.pl_mascot_headphones_4),
         "vinyl" to intArrayOf(R.drawable.pl_mascot_vinyl_1, R.drawable.pl_mascot_vinyl_2, R.drawable.pl_mascot_vinyl_3, R.drawable.pl_mascot_vinyl_4),
         "mic" to intArrayOf(R.drawable.pl_mascot_mic_1, R.drawable.pl_mascot_mic_2, R.drawable.pl_mascot_mic_3, R.drawable.pl_mascot_mic_4),
-        "note" to intArrayOf(R.drawable.pl_mascot_note_1, R.drawable.pl_mascot_note_2, R.drawable.pl_mascot_note_3, R.drawable.pl_mascot_note_4),
     )
     val mascotLabels = mapOf("walkman" to "Walkman", "k7" to "K7", "boombox" to "Boombox",
-        "vinyl" to "Vinyle", "mic" to "Micro", "note" to "Note")
+        "headphones" to "Casque", "vinyl" to "Vinyle", "mic" to "Micro")
     fun coverFor(seed: Long) = covers[Math.floorMod(seed, covers.size.toLong()).toInt()]
 }
 
