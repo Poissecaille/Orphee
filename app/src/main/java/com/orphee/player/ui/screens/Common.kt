@@ -368,7 +368,14 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
             PixelTextButton("Playlist", { addDialog = true }, icon = PixelIcons.Plus)
             PixelTextButton("Style", { genreDialog = true }, icon = PixelIcons.Tag)
             PixelTextButton("Artiste/Album", { metaDialog = true }, icon = PixelIcons.Person)
-            PixelTextButton("Paroles", { c.lyricsPreloader.start(tracks()); onClear() }, icon = PixelIcons.Lyrics)
+            PixelTextButton("Télécharger les paroles", {
+                val list = tracks()
+                c.lyricsPreloader.start(list)
+                android.widget.Toast.makeText(ctx,
+                    "Recherche des paroles de ${list.size} titre(s) en arrière-plan. Elles s'afficheront ensuite hors ligne dans le lecteur.",
+                    android.widget.Toast.LENGTH_LONG).show()
+                onClear()
+            }, icon = PixelIcons.Lyrics)
             PixelIconButton(PixelIcons.Play, { c.player.play(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Next, { c.player.playNext(tracks()); onClear() }, size = 18.dp)
             PixelIconButton(PixelIcons.Queue, { c.player.enqueue(tracks()); onClear() }, size = 18.dp)

@@ -304,6 +304,7 @@ private fun PlaylistsTab(nav: Nav) {
     // sélection ordonnée (l'ordre de sélection = ordre de fusion)
     var sel by remember { mutableStateOf(listOf<String>()) }
     var merging by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         if (sel.isNotEmpty()) {
             androidx.activity.compose.BackHandler { sel = emptyList() }
@@ -312,9 +313,11 @@ private fun PlaylistsTab(nav: Nav) {
                     PixelIconButton(PixelIcons.Close, { sel = emptyList() }, size = 14.dp)
                     val total = playlists.filter { it.id in sel }.flatMap { it.trackIds }.distinct().size
                     Text("${sel.size} playlist(s) · $total titres", style = PixelType.label, color = p.text, modifier = Modifier.weight(1f))
+                    PixelTextButton("Tout", { sel = playlists.map { it.id } })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PixelTextButton("Fusionner", { if (sel.size >= 2) merging = true }, icon = PixelIcons.Plus)
+                    PixelTextButton("Supprimer", { deleting = true }, icon = PixelIcons.Trash)
                     PixelIconButton(PixelIcons.Play, {
                         val ids = sel.flatMap { id -> playlists.firstOrNull { it.id == id }?.trackIds.orEmpty() }.distinct()
                         c.player.play(ids.mapNotNull { library.byId[it] }); sel = emptyList()
@@ -359,6 +362,34 @@ private fun PlaylistsTab(nav: Nav) {
                 }
             }
         }
+    }
+    if (deleting) {
+        val chosen = sel.mapNotNull { id -> playlists.firstOrNull { it.id == id } }
+        val removable = chosen.filter { it.id != PlaylistRepository.FAVORITES_ID }
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            containerColor = p.surface,
+            title = { Text("SUPPRIMER ${removable.size} PLAYLIST(S) ?", style = PixelType.title, color = p.accent) },
+            text = {
+                Column {
+                    Text(removable.take(8).joinToString("\n") { "• ${it.name} (${it.trackIds.size} titres)" } +
+                        if (removable.size > 8) "\n… et ${removable.size - 8} autre(s)" else "",
+                        style = PixelType.bodySmall, color = p.text)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Seules les playlists sont supprimées : les musiques restent dans ta bibliothèque." +
+                        if (removable.size < chosen.size) " Les Favoris ne sont jamais supprimés." else "",
+                        style = PixelType.body, color = p.textDim)
+                }
+            },
+            confirmButton = {
+                PixelTextButton("Supprimer", {
+                    removable.forEach { c.playlists.delete(it.id) }
+                    deleting = false
+                    sel = emptyList()
+                }, icon = PixelIcons.Trash, selected = true)
+            },
+            dismissButton = { PixelTextButton("Annuler", { deleting = false }) },
+        )
     }
     if (merging) {
         val chosen = sel.mapNotNull { id -> playlists.firstOrNull { it.id == id } }

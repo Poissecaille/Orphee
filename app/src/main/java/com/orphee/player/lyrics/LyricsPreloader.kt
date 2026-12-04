@@ -29,6 +29,8 @@ class LyricsPreloader(private val repo: LyricsRepository, private val scope: Cor
     val state: StateFlow<PreloadState> = _state.asStateFlow()
     private var job: Job? = null
     private val pending = LinkedHashMap<Long, Track>()
+    /** Appelé à la fin d'un préchargement (résumé affiché à l'utilisateur). */
+    @Volatile var onFinished: ((PreloadState) -> Unit)? = null
 
     /** Ajoute des titres à précharger (la file continue si un préchargement tourne déjà). */
     fun start(tracks: List<Track>) {
@@ -49,6 +51,7 @@ class LyricsPreloader(private val repo: LyricsRepository, private val scope: Cor
                 delay(1_200)
             }
             _state.update { it.copy(running = false, current = null) }
+            onFinished?.invoke(_state.value)
         }
     }
 

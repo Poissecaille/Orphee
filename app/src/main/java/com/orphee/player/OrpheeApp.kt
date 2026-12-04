@@ -54,6 +54,14 @@ class AppContainer(app: Application) {
     val artistBrowser = com.orphee.player.download.ArtistBrowser()
     val backup = com.orphee.player.drive.BackupManager(app, settings, music, playlists, genreOverrides, history, discovery, drive)
     init {
+        lyricsPreloader.onFinished = { st ->
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(app,
+                    "Paroles : ${st.found} trouvée(s), ${st.skipped} déjà présente(s), " +
+                        "${(st.done - st.found - st.skipped).coerceAtLeast(0)} introuvable(s)",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         glyph.sleepProvider = { sleepTimer.state.value }
         downloader.onTrackDone = { glyph.flashDownload() }
         drive.afterSync = { backup.backupToday() }
