@@ -1,6 +1,11 @@
 package com.orphee.player.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -156,21 +161,60 @@ private fun AlbumsTab(library: Library, nav: Nav) {
             onClear = { sel = emptySet() },
             onSelectAll = { sel = library.albums.map { it.id }.toSet() },
         )
-        LazyVerticalGrid(
+        val c = LocalContainer.current
+        val settings by c.settings.settings.collectAsStateWithLifecycle()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val asList = settings.albumsAsList
+        // pincement à deux doigts : rapprocher = liste, écarter = grille (sans bloquer le défilement)
+        val pinch = Modifier.pointerInput(asList) {
+            awaitEachGesture {
+                var zoom = 1f
+                var done = false
+                do {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    if (ev.changes.count { it.pressed } >= 2 && !done) {
+                        zoom *= ev.calculateZoom()
+                        if (!asList && zoom < 0.8f) { done = true; scope.launch { c.settings.setAlbumsAsList(true) } }
+                        if (asList && zoom > 1.25f) { done = true; scope.launch { c.settings.setAlbumsAsList(false) } }
+                    }
+                } while (ev.changes.any { it.pressed })
+            }
+        }
+        val onClick = { album: com.orphee.player.data.Album ->
+            if (sel.isNotEmpty()) sel = if (album.id in sel) sel - album.id else sel + album.id
+            else nav.collection(CollectionKind.ALBUM, album.id.toString())
+        }
+        val onLong = { album: com.orphee.player.data.Album -> sel = if (album.id in sel) sel - album.id else sel + album.id }
+        if (asList) LazyColumn(Modifier.fillMaxSize().then(pinch), contentPadding = PaddingValues(vertical = 6.dp)) {
+            items(library.albums, key = { it.id }) { album ->
+                val selected = album.id in sel
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(if (selected) p.accent.copy(alpha = 0.22f) else p.background)
+                        .combinedClickable(onClick = { onClick(album) }, onLongClick = { onLong(album) })
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (sel.isNotEmpty()) { SelectBox(selected); Spacer(Modifier.width(10.dp)) }
+                    AlbumArt(album.tracks.first(), Modifier.size(52.dp), pixels = 24)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        OneLine(album.title, PixelType.body, if (selected) p.accent else p.text)
+                        OneLine("${album.artist} · ${album.tracks.size} titres", PixelType.bodySmall, p.textDim)
+                    }
+                }
+            }
+        } else LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(pinch),
             contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(library.albums, key = { it.id }) { album ->
                 val selected = album.id in sel
-                val toggle = { sel = if (selected) sel - album.id else sel + album.id }
                 Column(
-                    Modifier.combinedClickable(
-                        onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.ALBUM, album.id.toString()) },
-                        onLongClick = toggle,
-                    )
+                    Modifier.combinedClickable(onClick = { onClick(album) }, onLongClick = { onLong(album) })
                 ) {
                     Box {
                         AlbumArt(album.tracks.first(), Modifier.fillMaxWidth().then(
