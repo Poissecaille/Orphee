@@ -1,6 +1,8 @@
 package com.orphee.player.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -165,21 +167,7 @@ private fun AlbumsTab(library: Library, nav: Nav) {
         val settings by c.settings.settings.collectAsStateWithLifecycle()
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val asList = settings.albumsAsList
-        // pincement à deux doigts : rapprocher = liste, écarter = grille (sans bloquer le défilement)
-        val pinch = Modifier.pointerInput(asList) {
-            awaitEachGesture {
-                var zoom = 1f
-                var done = false
-                do {
-                    val ev = awaitPointerEvent(PointerEventPass.Initial)
-                    if (ev.changes.count { it.pressed } >= 2 && !done) {
-                        zoom *= ev.calculateZoom()
-                        if (!asList && zoom < 0.8f) { done = true; scope.launch { c.settings.setAlbumsAsList(true) } }
-                        if (asList && zoom > 1.25f) { done = true; scope.launch { c.settings.setAlbumsAsList(false) } }
-                    }
-                } while (ev.changes.any { it.pressed })
-            }
-        }
+        val pinch = Modifier.pinchToggle(asList) { list -> scope.launch { c.settings.setAlbumsAsList(list) } }
         val onClick = { album: com.orphee.player.data.Album ->
             if (sel.isNotEmpty()) sel = if (album.id in sel) sel - album.id else sel + album.id
             else nav.collection(CollectionKind.ALBUM, album.id.toString())
@@ -297,11 +285,51 @@ private fun GenresTab(library: Library, nav: Nav) {
     }
 }
 
+/**
+ * Pincement à deux doigts : rapprocher = liste, écarter = grille. Observe les gestes sans
+ * les consommer, donc le défilement à un doigt reste intact.
+ */
+private fun Modifier.pinchToggle(isList: Boolean, onChange: (Boolean) -> Unit) = pointerInput(isList) {
+    awaitEachGesture {
+        var zoom = 1f
+        var done = false
+        do {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            if (ev.changes.count { it.pressed } >= 2 && !done) {
+                zoom *= ev.calculateZoom()
+                if (!isList && zoom < 0.8f) { done = true; onChange(true) }
+                if (isList && zoom > 1.25f) { done = true; onChange(false) }
+            }
+        } while (ev.changes.any { it.pressed })
+    }
+}
+
+/** Mosaïque 2×2 des pochettes des albums de l'artiste (une seule pochette s'il n'a qu'un album). */
+@Composable
+private fun ArtistMosaic(a: com.orphee.player.data.Artist, modifier: Modifier = Modifier) {
+    val covers = remember(a) { a.tracks.distinctBy { it.albumKey }.take(4) }
+    Box(modifier.aspectRatio(1f)) {
+        if (covers.size < 4) AlbumArt(covers.first(), Modifier.fillMaxSize(), pixels = 32)
+        else Column(Modifier.fillMaxSize()) {
+            listOf(covers.take(2), covers.drop(2)).forEach { row ->
+                Row(Modifier.weight(1f)) {
+                    row.forEach { t -> AlbumArt(t, Modifier.weight(1f).fillMaxHeight(), pixels = 16) }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ArtistsTab(library: Library, nav: Nav) {
     val p = LocalPalette.current
+    val c = LocalContainer.current
+    val settings by c.settings.settings.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var sel by remember { mutableStateOf(setOf<String>()) }
+    val asList = !settings.artistsAsGrid
+    val pinch = Modifier.pinchToggle(asList) { list -> scope.launch { c.settings.setArtistsAsGrid(!list) } }
     Column(Modifier.fillMaxSize()) {
         if (sel.isNotEmpty()) SelectionBar(
             count = sel.size, label = "artiste(s)",
@@ -309,7 +337,32 @@ private fun ArtistsTab(library: Library, nav: Nav) {
             onClear = { sel = emptySet() },
             onSelectAll = { sel = library.artists.map { it.name }.toSet() },
         )
-        LazyColumn(Modifier.fillMaxSize()) {
+        if (!asList) LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize().then(pinch),
+            contentPadding = PaddingValues(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(library.artists, key = { it.name }) { a ->
+                val selected = a.name in sel
+                val toggle = { sel = if (selected) sel - a.name else sel + a.name }
+                Column(Modifier.combinedClickable(
+                    onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.ARTIST, a.name) },
+                    onLongClick = toggle,
+                )) {
+                    Box {
+                        ArtistMosaic(a, Modifier.fillMaxWidth().then(
+                            if (selected) Modifier.background(p.accent).padding(3.dp) else Modifier
+                        ))
+                        if (sel.isNotEmpty()) SelectBox(selected, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OneLine(a.name, PixelType.body, if (selected) p.accent else p.text)
+                    OneLine("${a.albumCount} album(s) · ${a.tracks.size} titres", PixelType.bodySmall, p.textDim)
+                }
+            }
+        } else LazyColumn(Modifier.fillMaxSize().then(pinch)) {
             items(library.artists, key = { it.name }) { a ->
                 val selected = a.name in sel
                 val toggle = { sel = if (selected) sel - a.name else sel + a.name }

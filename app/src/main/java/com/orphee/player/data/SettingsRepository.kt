@@ -59,6 +59,8 @@ data class AppSettings(
     val reflection: Boolean = true,
     /** Albums affichés en liste (pincement pour dézoomer) plutôt qu'en grille. */
     val albumsAsList: Boolean = false,
+    /** Artistes affichés en grille de pochettes (pincement pour zoomer) plutôt qu'en liste. */
+    val artistsAsGrid: Boolean = false,
     val mascot: String = "walkman",
     /** Recherche des paroles en ligne (LRCLIB). */
     val lyricsOnline: Boolean = true,
@@ -127,6 +129,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val crt = booleanPreferencesKey("crt")
         val reflection = booleanPreferencesKey("reflection")
         val albumsList = booleanPreferencesKey("albums_list")
+        val artistsGrid = booleanPreferencesKey("artists_grid")
         val mascot = stringPreferencesKey("mascot")
         val lyricsOnline = booleanPreferencesKey("lyrics_online")
         val artStyle = stringPreferencesKey("art_style")
@@ -187,6 +190,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             crtEffect = this[Keys.crt] ?: d.crtEffect,
             reflection = this[Keys.reflection] ?: d.reflection,
             albumsAsList = this[Keys.albumsList] ?: d.albumsAsList,
+            artistsAsGrid = this[Keys.artistsGrid] ?: d.artistsAsGrid,
             mascot = this[Keys.mascot] ?: d.mascot,
             lyricsOnline = this[Keys.lyricsOnline] ?: d.lyricsOnline,
             artStyle = this[Keys.artStyle]?.let { runCatching { ArtStyle.valueOf(it) }.getOrNull() } ?: d.artStyle,
@@ -241,6 +245,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setCrt(v: Boolean) = edit { it[Keys.crt] = v }
     suspend fun setReflection(v: Boolean) = edit { it[Keys.reflection] = v }
     suspend fun setAlbumsAsList(v: Boolean) = edit { it[Keys.albumsList] = v }
+    suspend fun setArtistsAsGrid(v: Boolean) = edit { it[Keys.artistsGrid] = v }
     suspend fun setMascot(v: String) = edit { it[Keys.mascot] = v }
     suspend fun setLyricsOnline(v: Boolean) = edit { it[Keys.lyricsOnline] = v }
     suspend fun setArtStyle(v: ArtStyle) = edit { it[Keys.artStyle] = v.name }
