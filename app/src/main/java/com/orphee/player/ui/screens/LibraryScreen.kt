@@ -166,54 +166,31 @@ private fun AlbumsTab(library: Library, nav: Nav) {
         val c = LocalContainer.current
         val settings by c.settings.settings.collectAsStateWithLifecycle()
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        val asList = settings.albumsAsList
-        val pinch = Modifier.pinchToggle(asList) { list -> scope.launch { c.settings.setAlbumsAsList(list) } }
-        val onClick = { album: com.orphee.player.data.Album ->
-            if (sel.isNotEmpty()) sel = if (album.id in sel) sel - album.id else sel + album.id
-            else nav.collection(CollectionKind.ALBUM, album.id.toString())
-        }
-        val onLong = { album: com.orphee.player.data.Album -> sel = if (album.id in sel) sel - album.id else sel + album.id }
-        if (asList) LazyColumn(Modifier.fillMaxSize().then(pinch), contentPadding = PaddingValues(vertical = 6.dp)) {
-            items(library.albums, key = { it.id }) { album ->
-                val selected = album.id in sel
-                Row(
-                    Modifier.fillMaxWidth()
-                        .background(if (selected) p.accent.copy(alpha = 0.22f) else p.background)
-                        .combinedClickable(onClick = { onClick(album) }, onLongClick = { onLong(album) })
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (sel.isNotEmpty()) { SelectBox(selected); Spacer(Modifier.width(10.dp)) }
-                    AlbumArt(album.tracks.first(), Modifier.size(52.dp), pixels = 24)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        OneLine(album.title, PixelType.body, if (selected) p.accent else p.text)
-                        OneLine("${album.artist} · ${album.tracks.size} titres", PixelType.bodySmall, p.textDim)
+        val heard by c.newTracks.heard.collectAsStateWithLifecycle()
+        PinchMorphGrid(
+            library.albums, key = { it.id }, gridMode = !settings.albumsAsList,
+            onModeChange = { grid -> scope.launch { c.settings.setAlbumsAsList(!grid) } },
+        ) { album, t, cell ->
+            val selected = album.id in sel
+            val toggle = { sel = if (selected) sel - album.id else sel + album.id }
+            val isNew = album.tracks.any { c.newTracks.isNew(it, heard) }
+            MorphTile(
+                t, cell,
+                Modifier.background(if (selected) p.accent.copy(alpha = 0.22f) else androidx.compose.ui.graphics.Color.Transparent)
+                    .combinedClickable(
+                        onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.ALBUM, album.id.toString()) },
+                        onLongClick = toggle,
+                    ),
+                cover = { m ->
+                    Box(m) {
+                        AlbumArt(album.tracks.first(), Modifier.fillMaxSize(), pixels = 32)
+                        if (isNew) com.orphee.player.ui.components.NewBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
+                        if (sel.isNotEmpty()) SelectBox(selected, Modifier.align(Alignment.TopEnd).padding(4.dp))
                     }
-                }
-            }
-        } else LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize().then(pinch),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(library.albums, key = { it.id }) { album ->
-                val selected = album.id in sel
-                Column(
-                    Modifier.combinedClickable(onClick = { onClick(album) }, onLongClick = { onLong(album) })
-                ) {
-                    Box {
-                        AlbumArt(album.tracks.first(), Modifier.fillMaxWidth().then(
-                            if (selected) Modifier.background(p.accent).padding(3.dp) else Modifier
-                        ), pixels = 32)
-                        if (sel.isNotEmpty()) SelectBox(selected, Modifier.align(Alignment.TopEnd).padding(6.dp))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    OneLine(album.title, PixelType.body, if (selected) p.accent else p.text)
-                    OneLine("${album.artist} · ${album.tracks.size} titres", PixelType.bodySmall, p.textDim)
-                }
+                },
+            ) {
+                OneLine(album.title, PixelType.body, if (selected) p.accent else p.text)
+                OneLine("${album.artist} · ${album.tracks.size} titres", PixelType.bodySmall, p.textDim)
             }
         }
     }
@@ -285,25 +262,6 @@ private fun GenresTab(library: Library, nav: Nav) {
     }
 }
 
-/**
- * Pincement à deux doigts : rapprocher = liste, écarter = grille. Observe les gestes sans
- * les consommer, donc le défilement à un doigt reste intact.
- */
-private fun Modifier.pinchToggle(isList: Boolean, onChange: (Boolean) -> Unit) = pointerInput(isList) {
-    awaitEachGesture {
-        var zoom = 1f
-        var done = false
-        do {
-            val ev = awaitPointerEvent(PointerEventPass.Initial)
-            if (ev.changes.count { it.pressed } >= 2 && !done) {
-                zoom *= ev.calculateZoom()
-                if (!isList && zoom < 0.8f) { done = true; onChange(true) }
-                if (isList && zoom > 1.25f) { done = true; onChange(false) }
-            }
-        } while (ev.changes.any { it.pressed })
-    }
-}
-
 /** Mosaïque 2×2 des pochettes des albums de l'artiste (une seule pochette s'il n'a qu'un album). */
 @Composable
 private fun ArtistMosaic(a: com.orphee.player.data.Artist, modifier: Modifier = Modifier) {
@@ -328,8 +286,7 @@ private fun ArtistsTab(library: Library, nav: Nav) {
     val settings by c.settings.settings.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var sel by remember { mutableStateOf(setOf<String>()) }
-    val asList = !settings.artistsAsGrid
-    val pinch = Modifier.pinchToggle(asList) { list -> scope.launch { c.settings.setArtistsAsGrid(!list) } }
+    val heard by c.newTracks.heard.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         if (sel.isNotEmpty()) SelectionBar(
             count = sel.size, label = "artiste(s)",
@@ -337,53 +294,30 @@ private fun ArtistsTab(library: Library, nav: Nav) {
             onClear = { sel = emptySet() },
             onSelectAll = { sel = library.artists.map { it.name }.toSet() },
         )
-        if (!asList) LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize().then(pinch),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(library.artists, key = { it.name }) { a ->
-                val selected = a.name in sel
-                val toggle = { sel = if (selected) sel - a.name else sel + a.name }
-                Column(Modifier.combinedClickable(
-                    onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.ARTIST, a.name) },
-                    onLongClick = toggle,
-                )) {
-                    Box {
-                        ArtistMosaic(a, Modifier.fillMaxWidth().then(
-                            if (selected) Modifier.background(p.accent).padding(3.dp) else Modifier
-                        ))
-                        if (sel.isNotEmpty()) SelectBox(selected, Modifier.align(Alignment.TopEnd).padding(6.dp))
+        PinchMorphGrid(
+            library.artists, key = { it.name }, gridMode = settings.artistsAsGrid,
+            onModeChange = { grid -> scope.launch { c.settings.setArtistsAsGrid(grid) } },
+        ) { a, t, cell ->
+            val selected = a.name in sel
+            val toggle = { sel = if (selected) sel - a.name else sel + a.name }
+            val isNew = a.tracks.any { c.newTracks.isNew(it, heard) }
+            MorphTile(
+                t, cell,
+                Modifier.background(if (selected) p.accent.copy(alpha = 0.22f) else androidx.compose.ui.graphics.Color.Transparent)
+                    .combinedClickable(
+                        onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.ARTIST, a.name) },
+                        onLongClick = toggle,
+                    ),
+                cover = { m ->
+                    Box(m) {
+                        ArtistMosaic(a, Modifier.fillMaxSize())
+                        if (isNew) com.orphee.player.ui.components.NewBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
+                        if (sel.isNotEmpty()) SelectBox(selected, Modifier.align(Alignment.TopEnd).padding(4.dp))
                     }
-                    Spacer(Modifier.height(6.dp))
-                    OneLine(a.name, PixelType.body, if (selected) p.accent else p.text)
-                    OneLine("${a.albumCount} album(s) · ${a.tracks.size} titres", PixelType.bodySmall, p.textDim)
-                }
-            }
-        } else LazyColumn(Modifier.fillMaxSize().then(pinch)) {
-            items(library.artists, key = { it.name }) { a ->
-                val selected = a.name in sel
-                val toggle = { sel = if (selected) sel - a.name else sel + a.name }
-                Row(
-                    Modifier.fillMaxWidth()
-                        .background(if (selected) p.accent.copy(alpha = 0.22f) else p.background)
-                        .combinedClickable(
-                            onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.ARTIST, a.name) },
-                            onLongClick = toggle,
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (sel.isNotEmpty()) { SelectBox(selected); Spacer(Modifier.width(12.dp)) }
-                    PixelIcon(PixelIcons.Person, size = 22.dp, tint = p.accent)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        OneLine(a.name, PixelType.body, p.text)
-                        OneLine("${a.albumCount} album(s) · ${a.tracks.size} titres", PixelType.bodySmall, p.textDim)
-                    }
-                }
+                },
+            ) {
+                OneLine(a.name, PixelType.body, if (selected) p.accent else p.text)
+                OneLine("${a.albumCount} album(s) · ${a.tracks.size} titres", PixelType.bodySmall, p.textDim)
             }
         }
     }

@@ -17,6 +17,7 @@ import com.orphee.player.playback.PlayerConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class OrpheeApp : Application() {
     lateinit var container: AppContainer
@@ -38,6 +39,7 @@ class AppContainer(app: Application) {
     val music = MusicRepository(app, settings, scope, genreOverrides)
     val playlists = PlaylistRepository(app, scope)
     val history = PlayHistory(app, scope)
+    val newTracks = com.orphee.player.data.NewTracks(app, history, scope)
     val analyzer = AudioAnalyzer()
     val equalizer = EqualizerController(settings, scope)
     val glyph = GlyphController(app, analyzer, settings, scope)
@@ -54,6 +56,8 @@ class AppContainer(app: Application) {
     val artistBrowser = com.orphee.player.download.ArtistBrowser()
     val backup = com.orphee.player.drive.BackupManager(app, settings, music, playlists, genreOverrides, history, discovery, drive)
     init {
+        // indicateur « nouveau » : retiré dès qu'un titre est lancé
+        scope.launch { player.state.collect { st -> st.currentId?.let { newTracks.markHeard(it) } } }
         lyricsPreloader.onFinished = { st ->
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 android.widget.Toast.makeText(app,

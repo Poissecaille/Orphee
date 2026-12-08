@@ -111,6 +111,8 @@ fun TrackRow(
     val p = LocalPalette.current
     val state by container.player.state.collectAsStateWithLifecycle()
     val current = state.currentId == track.id
+    val heard by container.newTracks.heard.collectAsStateWithLifecycle()
+    val isNew = container.newTracks.isNew(track, heard)
     var menu by remember { mutableStateOf(false) }
     var addDialog by remember { mutableStateOf(false) }
     var genreDialog by remember { mutableStateOf(false) }
@@ -142,7 +144,10 @@ fun TrackRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            OneLine(track.title, PixelType.body, if (current) p.accent else p.text)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isNew) { com.orphee.player.ui.components.NewBadge(); Spacer(Modifier.width(6.dp)) }
+                OneLine(track.title, PixelType.body, if (current) p.accent else p.text)
+            }
             OneLine("${track.artist} · ${formatDuration(track.durationMs)}", PixelType.bodySmall, p.textDim)
         }
         if (current && state.isPlaying) PixelIcon(PixelIcons.Equalizer, size = 14.dp, tint = p.accent)

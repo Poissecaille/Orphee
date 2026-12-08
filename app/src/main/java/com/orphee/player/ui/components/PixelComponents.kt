@@ -339,3 +339,11 @@ fun BoxScope.Centered(content: @Composable () -> Unit) {
     Box(Modifier.align(Alignment.Center)) { content() }
 }
 
+
+
+/** Petit indicateur « nouveau » (carré pixel aux couleurs du thème, avec liseré). */
+@Composable
+fun NewBadge(modifier: Modifier = Modifier, size: Dp = 8.dp) {
+    val p = LocalPalette.current
+    Box(modifier.size(size + 4.dp).background(p.background).padding(2.dp).background(p.accent))
+}

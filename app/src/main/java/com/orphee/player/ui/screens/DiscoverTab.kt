@@ -141,19 +141,16 @@ private fun Proposals(st: com.orphee.player.download.DiscoverState, onOpen: (Sug
 private fun SwipeProposal(s: Suggestion, onOpen: (Suggestion) -> Unit) {
     val c = LocalContainer.current
     val p = LocalPalette.current
+    // le geste ne fait que proposer : une fenêtre demande confirmation (évite les glissements accidentels)
+    var pending by remember { mutableStateOf<Boolean?>(null) }
     val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
         confirmValueChange = { v ->
             when (v) {
-                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> {
-                    if (c.preview.state.value.key == s.key) c.preview.stop()
-                    c.discovery.answer(s, true); true
-                }
-                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> {
-                    if (c.preview.state.value.key == s.key) c.preview.stop()
-                    c.discovery.answer(s, false); true
-                }
-                else -> false
+                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> pending = true
+                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> pending = false
+                else -> {}
             }
+            false
         },
         // il faut glisser franchement (40 % de la largeur) pour éviter les gestes accidentels
         positionalThreshold = { it * 0.4f },
@@ -189,6 +186,29 @@ private fun SwipeProposal(s: Suggestion, onOpen: (Suggestion) -> Unit) {
             }
             PixelIcon(PixelIcons.Next, size = 12.dp, tint = p.textDim)
         }
+    }
+    pending?.let { yes ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pending = null },
+            containerColor = p.surface,
+            title = { Text(if (yes) "À TÉLÉCHARGER ?" else "OUBLIER ?", style = PixelType.title, color = if (yes) p.text else p.accent) },
+            text = {
+                Text(
+                    "« ${s.album} » de ${s.artist}\n\n" +
+                        if (yes) "Il sera ajouté à la liste « À télécharger »."
+                        else "Il ne sera plus jamais proposé.",
+                    style = PixelType.body, color = p.textDim,
+                )
+            },
+            confirmButton = {
+                PixelTextButton(if (yes) "Ajouter" else "Oublier", {
+                    if (c.preview.state.value.key == s.key) c.preview.stop()
+                    c.discovery.answer(s, yes)
+                    pending = null
+                }, icon = if (yes) PixelIcons.Download else PixelIcons.Close, selected = true)
+            },
+            dismissButton = { PixelTextButton("Annuler", { pending = null }) },
+        )
     }
 }
 
