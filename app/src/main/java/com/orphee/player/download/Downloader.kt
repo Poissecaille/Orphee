@@ -546,6 +546,18 @@ class Downloader(
     }
 
     /** Retire de la liste les titres terminés avec succès (les erreurs et annulations restent). */
+    /** Retire de la liste tous les titres en erreur. */
+    fun clearErrors() = _jobs.update { list -> list.filterNot { it.status == JobStatus.ERROR } }
+
+    /** Retire un titre de la liste (en l'annulant d'abord s'il est en cours). */
+    fun remove(id: String) {
+        val job = _jobs.value.firstOrNull { it.id == id } ?: return
+        if (!job.finished && job.status != JobStatus.QUEUED) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(id) }
+        }
+        _jobs.update { list -> list.filterNot { it.id == id } }
+    }
+
     fun clearFinished() = _jobs.update { list -> list.filterNot { it.status == JobStatus.DONE } }
 
     /** Relance d'un coup tous les titres en erreur. */

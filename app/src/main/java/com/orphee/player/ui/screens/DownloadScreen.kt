@@ -299,6 +299,7 @@ private fun QueueTab(jobs: List<DownloadJob>) {
     if (jobs.isEmpty()) { EmptyState("Aucun téléchargement.", PixelIcons.Download, art = com.orphee.player.R.drawable.pl_empty_download); return }
     val paused by dl.paused.collectAsStateWithLifecycle()
     var confirmStop by remember { mutableStateOf(false) }
+    var confirmClearErrors by remember { mutableStateOf(false) }
     val pending = jobs.count { !it.finished }
     LazyColumn(Modifier.fillMaxSize()) {
         if (pending > 0) item {
@@ -322,13 +323,34 @@ private fun QueueTab(jobs: List<DownloadJob>) {
         val errors = jobs.count { it.status == JobStatus.ERROR }
         val done = jobs.count { it.status == JobStatus.DONE }
         if (errors > 0 || done > 0) item {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (errors > 0) PixelTextButton("Réessayer les erreurs ($errors)", { dl.retryErrors() }, icon = PixelIcons.Refresh, selected = true)
+                if (errors > 0) PixelTextButton("Supprimer les erreurs ($errors)", { confirmClearErrors = true }, icon = PixelIcons.Trash)
                 if (done > 0) PixelTextButton("Effacer les terminés ($done)", { dl.clearFinished() }, icon = PixelIcons.Close)
             }
         }
-        items(jobs, key = { it.id }) { j -> JobCard(j) }
+        item {
+            Text("Glisse un titre → pour le relancer, ← pour le retirer de la liste.",
+                style = PixelType.small, color = p.textDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+        }
+        items(jobs, key = { it.id }) { j -> SwipeJob(j) }
     }
+    if (confirmClearErrors) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmClearErrors = false },
+        containerColor = p.surface,
+        title = { Text("SUPPRIMER LES ERREURS ?", style = PixelType.title, color = p.accent) },
+        text = {
+            Text("Les ${jobs.count { it.status == JobStatus.ERROR }} titre(s) en erreur seront retirés de la file. " +
+                "Aucun fichier n'est supprimé ; tu pourras toujours les relancer depuis YouTube.",
+                style = PixelType.body, color = p.textDim)
+        },
+        confirmButton = { PixelTextButton("Supprimer", { dl.clearErrors(); confirmClearErrors = false }, icon = PixelIcons.Trash, selected = true) },
+        dismissButton = { PixelTextButton("Annuler", { confirmClearErrors = false }) },
+    )
     if (confirmStop) StopAllDialog(pending, { confirmStop = false }) { dl.cancelAll(); confirmStop = false }
 }
 
@@ -347,6 +369,69 @@ private fun StopAllDialog(count: Int, onDismiss: () -> Unit, onConfirm: () -> Un
         confirmButton = { PixelTextButton("Oui, tout arrêter", onConfirm, selected = true) },
         dismissButton = { PixelTextButton("Annuler", onDismiss) },
     )
+}
+
+/** Carte de la file : glisser → = relancer, ← = retirer de la liste (toujours avec confirmation). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeJob(j: DownloadJob) {
+    val dl = LocalContainer.current.downloader
+    val p = LocalPalette.current
+    val canRetry = j.status == JobStatus.ERROR || j.status == JobStatus.CANCELED || j.status == JobStatus.DONE
+    var pending by remember { mutableStateOf<Boolean?>(null) } // true = relancer, false = retirer
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { v ->
+            when (v) {
+                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> if (canRetry) pending = true
+                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> pending = false
+                else -> {}
+            }
+            false
+        },
+        positionalThreshold = { it * 0.4f },
+    )
+    androidx.compose.material3.SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = canRetry,
+        backgroundContent = {
+            val dir = state.dismissDirection
+            val retry = dir == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            if (dir != androidx.compose.material3.SwipeToDismissBoxValue.Settled) Row(
+                Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp)
+                    .background(if (retry) p.accent else p.surfaceHigh).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (retry) Arrangement.Start else Arrangement.End,
+            ) {
+                val fg = if (retry) p.onAccent else p.text
+                PixelIcon(if (retry) PixelIcons.Refresh else PixelIcons.Trash, size = 16.dp, tint = fg)
+                Spacer(Modifier.width(10.dp))
+                Text(if (retry) "RELANCER" else "RETIRER", style = PixelType.title, color = fg)
+            }
+        },
+    ) { Box(Modifier.background(p.background)) { JobCard(j) } }
+    pending?.let { retry ->
+        val name = j.meta?.title ?: j.displayTitle
+        val running = !j.finished && j.status != JobStatus.QUEUED
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pending = null },
+            containerColor = p.surface,
+            title = { Text(if (retry) "RELANCER ?" else "RETIRER ?", style = PixelType.title, color = if (retry) p.text else p.accent) },
+            text = {
+                Text("« $name »\n\n" + when {
+                    retry -> "Le titre est remis dans la file et retéléchargé."
+                    running -> "Le téléchargement en cours est arrêté et le titre retiré de la file."
+                    else -> "Le titre est retiré de la file. Un fichier déjà téléchargé reste dans ta bibliothèque."
+                }, style = PixelType.body, color = p.textDim)
+            },
+            confirmButton = {
+                PixelTextButton(if (retry) "Relancer" else "Retirer", {
+                    if (retry) dl.retry(j.id) else dl.remove(j.id)
+                    pending = null
+                }, icon = if (retry) PixelIcons.Refresh else PixelIcons.Trash, selected = true)
+            },
+            dismissButton = { PixelTextButton("Annuler", { pending = null }) },
+        )
+    }
 }
 
 @Composable
