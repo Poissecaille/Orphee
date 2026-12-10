@@ -21,6 +21,9 @@ enum class ReleaseType(val label: String) { ALBUM("Albums"), EP("EP"), SINGLE("S
 
 data class DzRelease(val id: Long, val title: String, val year: String?, val cover: String?, val type: ReleaseType)
 
+/** Morceau trouvé chez un artiste : sur quelle sortie il figure. */
+data class DzTrackHit(val albumId: Long, val albumTitle: String, val track: String)
+
 data class DzAlbumDetail(val release: DzRelease, val artist: String, val tracks: List<String>)
 
 /** Playlist YouTube candidate pour un album, avec le nombre de titres qui correspondent à Deezer. */
@@ -86,6 +89,30 @@ class ArtistBrowser {
         }.distinctBy { norm(it.title) + it.type }.distinctBy { it.id }.sortedByDescending { it.year ?: "" }
         albumsCache[artistId] = list
         return list
+    }
+
+    private val trackCache = ConcurrentHashMap<String, List<DzTrackHit>>()
+
+    /** Sorties de l'artiste qui contiennent un morceau dont le titre ressemble à [query]. */
+    suspend fun findTrack(artist: String, query: String): List<DzTrackHit> {
+        val key = norm(artist) + "|" + norm(query)
+        trackCache[key]?.let { return it }
+        val na = norm(artist)
+        val nq = norm(query)
+        fun parse(o: JSONObject): List<DzTrackHit> {
+            val a = o.optJSONArray("data") ?: return emptyList()
+            return (0 until a.length()).map { a.getJSONObject(it) }
+                .filter { norm(it.optJSONObject("artist")?.optString("name").orEmpty()).let { n -> n.contains(na) || na.contains(n) } }
+                .filter { norm(it.optString("title")).contains(nq) }
+                .mapNotNull { t ->
+                    val al = t.optJSONObject("album") ?: return@mapNotNull null
+                    DzTrackHit(al.optLong("id"), al.optString("title"), t.optString("title"))
+                }
+        }
+        var hits = parse(deezer("https://api.deezer.com/search/track?q=${enc("artist:\"$artist\" track:\"$query\"")}&limit=50"))
+        if (hits.isEmpty()) hits = parse(deezer("https://api.deezer.com/search/track?q=${enc("$artist $query")}&limit=50"))
+        trackCache[key] = hits
+        return hits
     }
 
     suspend fun detail(release: DzRelease, artist: String): DzAlbumDetail {
