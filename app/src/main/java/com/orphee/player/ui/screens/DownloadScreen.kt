@@ -334,6 +334,10 @@ private fun QueueTab(jobs: List<DownloadJob>) {
             }
         }
         item {
+            val skipped by dl.skippedLong.collectAsStateWithLifecycle()
+            val maxMin = LocalContainer.current.settings.settings.collectAsStateWithLifecycle().value.dlMaxMinutes
+            if (skipped > 0 && maxMin > 0) Text("$skipped vidéo(s) de plus de $maxMin min ignorée(s) (albums en un seul fichier). Réglable dans Options.",
+                style = PixelType.small, color = p.accent, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
             Text("Glisse un titre → pour le relancer, ← pour le retirer de la liste.",
                 style = PixelType.small, color = p.textDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
         }
@@ -510,6 +514,13 @@ private fun OptionsTab(navToDrive: () -> Unit) {
         SectionTitle("Classement automatique", Modifier.padding(top = 14.dp))
         Choices(DlLayout.entries.toList(), s.dlLayout, { it.label }) { v -> scope.launch { c.settings.setDlLayout(v) } }
         Text("Les tags MP3 (titre, artiste, album, style, année, pochette) sont écrits dans tous les cas : la bibliothèque classe aussi par album, artiste et style.",
+            style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
+
+        SectionTitle("Durée maximale d'une vidéo", Modifier.padding(top = 14.dp))
+        Choices(listOf(20, 30, 45, 60, 0), s.dlMaxMinutes, { if (it == 0) "Sans limite" else "$it min" }) { v ->
+            scope.launch { c.settings.setDlMaxMinutes(v) }
+        }
+        Text("Les vidéos plus longues sont ignorées : dans une playlist, ce sont souvent des albums entiers en un seul fichier.",
             style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
 
         SectionTitle("Égalisation du volume", Modifier.padding(top = 14.dp))

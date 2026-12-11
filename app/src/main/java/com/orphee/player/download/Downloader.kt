@@ -28,6 +28,9 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Vidéo écartée car trop longue (album complet en un seul fichier, mix…). */
+class TooLongException(val durationSec: Int) : Exception("trop long")
+
 data class SearchResult(
     val url: String,
     val title: String,
@@ -448,11 +451,13 @@ class Downloader(
         val id = optString("id")
         val url = optString("webpage_url").ifBlank { optString("url") }.ifBlank { fallbackUrl ?: "https://www.youtube.com/watch?v=$id" }
             .let { if (it.startsWith("http")) it else "https://www.youtube.com/watch?v=$id" }
+        val dur = optDouble("duration", 0.0).toInt()
+        if (dur > 0) knownDurations[url] = dur
         return SearchResult(
             url = url,
             title = optString("title").ifBlank { id },
             channel = optString("channel").ifBlank { optString("uploader") },
-            durationSec = optDouble("duration", 0.0).toInt(),
+            durationSec = dur,
         )
     }
 
@@ -493,11 +498,26 @@ class Downloader(
 
     // ---------------- File de téléchargement ----------------
 
+    /** Durées connues (s) des vidéos vues dans les recherches / playlists. */
+    private val knownDurations = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** Limite de durée en secondes (0 = aucune). */
+    private fun maxSec() = settings.settings.value.dlMaxMinutes * 60
+
+    /** Vidéo trop longue pour être un seul morceau (album entier, mix…). */
+    fun tooLong(durationSec: Int) = maxSec() > 0 && durationSec > maxSec()
+
+    private val _skippedLong = MutableStateFlow(0)
+    /** Nombre de vidéos écartées car trop longues (depuis le lancement). */
+    val skippedLong: StateFlow<Int> = _skippedLong.asStateFlow()
+
     /** Ajoute un titre à la file ; ignoré (false) si la même vidéo y est déjà (en attente, en cours ou terminée). */
     fun enqueue(
         url: String, title: String, meta: TrackMeta?, albumOverride: String? = null,
         playlist: PlaylistLink? = null, forcedArtist: String? = null, keepOriginalArtist: Boolean = true,
     ): Boolean {
+        // vidéo de plus de N minutes (album en un seul fichier) : écartée d'office
+        knownDurations[url]?.let { if (tooLong(it)) { _skippedLong.update { n -> n + 1 }; return false } }
         val job = DownloadJob(UUID.randomUUID().toString(), url, title, meta, albumOverride, playlist, forcedArtist,
             keepOriginalArtist = keepOriginalArtist)
         var added = false
@@ -633,7 +653,10 @@ class Downloader(
                 withOnlineGenre(m).also { done -> if (done != known) update(job.id) { it.copy(meta = done) } }
             } ?: run {
                 update(job.id) { it.copy(status = JobStatus.ANALYZING) }; tick()
-                val guessed = withOnlineGenre(MetadataGuesser.guess(fetchInfo(job.url), job.albumOverride, music.library.value))
+                val info = fetchInfo(job.url)
+                val dur = info.optDouble("duration", 0.0).toInt()
+                if (tooLong(dur)) throw TooLongException(dur)
+                val guessed = withOnlineGenre(MetadataGuesser.guess(info, job.albumOverride, music.library.value))
                     .let { g -> job.forcedArtist?.let { forced -> unify(g, forced, job) } ?: g }
                 update(job.id) { it.copy(meta = guessed) }
                 guessed
@@ -665,9 +688,10 @@ class Downloader(
                 .addOption("--postprocessor-args", "ThumbnailsConvertor+ffmpeg_o:-vf crop=ih:ih")
                 .addOption("--postprocessor-args", "ExtractAudio:$ff")
                 .addOption("--no-mtime")
+                .apply { if (maxSec() > 0) addOption("--match-filter", "duration <= ${maxSec()} | !duration") }
                 .addOption("-o", File(out, "track.%(ext)s").absolutePath)
 
-            YoutubeDL.getInstance().execute(req, job.id) { progress, _, line ->
+            val ytOut = YoutubeDL.getInstance().execute(req, job.id) { progress, _, line ->
                 when {
                     line.contains("[EmbedThumbnail]") ->
                         update(job.id) { it.copy(status = JobStatus.EMBEDDING, progress = 1f) }
@@ -679,7 +703,8 @@ class Downloader(
             }
 
             val mp3 = out.listFiles()?.firstOrNull { it.extension.equals("mp3", true) }
-                ?: error("Fichier MP3 introuvable après conversion")
+                ?: if (maxSec() > 0 && (ytOut.out.contains("does not pass filter") || job.url.startsWith("ytsearch"))) throw TooLongException(0)
+                else error("Fichier MP3 introuvable après conversion")
             // Paroles intégrées au MP3 (USLT texte + SYLT synchronisé), si trouvées sur LRCLIB
             if (s.dlEmbedLyrics) {
                 update(job.id) { it.copy(status = JobStatus.EMBEDDING) }; tick()
@@ -702,6 +727,12 @@ class Downloader(
                     message = where + (job.playlist?.let { l -> " · playlist « ${l.name} »" } ?: ""))
             }
             withContext(Dispatchers.Main) { music.reload(); onTrackDone?.invoke() }
+        } catch (e: TooLongException) {
+            _skippedLong.update { n -> n + 1 }
+            update(job.id) {
+                it.copy(status = JobStatus.CANCELED, message = "Ignoré : vidéo de plus de ${settings.settings.value.dlMaxMinutes} min" +
+                    (if (e.durationSec > 0) " (${e.durationSec / 60} min)" else "") + ", sans doute un album entier en un seul fichier")
+            }
         } catch (e: YoutubeDL.CanceledException) {
             if (pausingId == job.id) {
                 pausingId = null
