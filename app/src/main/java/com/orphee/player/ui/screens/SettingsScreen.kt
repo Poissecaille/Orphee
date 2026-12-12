@@ -103,7 +103,7 @@ fun SettingsScreen(nav: Nav) {
                 "Copies identiques (titre, artiste, album, durée) cachées, fichiers conservés" +
                     if (s.hideDuplicates && library.hiddenDuplicates > 0) " · ${library.hiddenDuplicates} masquée(s)" else "",
                 s.hideDuplicates) { v -> scope.launch { c.settings.setHideDuplicates(v) } }
-            var dupDialog by remember { mutableStateOf(false) }
+            var dupDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             PixelTextButton("Rechercher les doublons probables", { dupDialog = true }, icon = PixelIcons.Search,
                 modifier = Modifier.padding(top = 6.dp))
             Text("Même artiste, titre très proche (« Official Video », « Remastered »… ignorés) et durée quasi identique. Rien n'est supprimé sans confirmation.",
