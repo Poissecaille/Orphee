@@ -64,6 +64,7 @@ import com.orphee.player.ui.theme.PixelType
 private enum class Tab(val label: String, val glyph: PixelGlyph) {
     TRACKS("Titres", PixelIcons.Note),
     ALBUMS("Albums", PixelIcons.Disc),
+    DISCOS("Discos", PixelIcons.Queue),
     ARTISTS("Artistes", PixelIcons.Person),
     GENRES("Styles", PixelIcons.Tag),
     PLAYLISTS("Playlists", PixelIcons.Playlist),
@@ -116,6 +117,7 @@ fun LibraryScreen(nav: Nav) {
             else -> when (Tab.entries[tab]) {
                 Tab.TRACKS -> TracksTab(library, nav)
                 Tab.ALBUMS -> AlbumsTab(library, nav)
+                Tab.DISCOS -> DiscosTab(library, nav)
                 Tab.ARTISTS -> ArtistsTab(library, nav)
                 Tab.GENRES -> GenresTab(library, nav)
                 Tab.PLAYLISTS -> PlaylistsTab(nav)
@@ -258,6 +260,53 @@ private fun GenresTab(library: Library, nav: Nav) {
     editing?.let { name ->
         library.genres.firstOrNull { it.name == name }?.let { g ->
             StyleEditDialog(g.name, g.tracks, library.genres.map { it.name }) { editing = null }
+        }
+    }
+}
+
+/** « Discos » : chaque artiste avec la rangée de ses albums (du plus ancien au plus récent). */
+@Composable
+private fun DiscosTab(library: Library, nav: Nav) {
+    val c = LocalContainer.current
+    val p = LocalPalette.current
+    val heard by c.newTracks.heard.collectAsStateWithLifecycle()
+    val groups = remember(library) {
+        library.albums.groupBy { it.artist }
+            .map { (artist, albums) -> artist to albums.sortedWith(compareBy({ it.year.takeIf { y -> y > 0 } ?: 9999 }, { it.title.lowercase() })) }
+            .sortedBy { it.first.lowercase() }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        items(groups, key = { it.first }) { (artist, albums) ->
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { nav.collection(CollectionKind.ARTIST, artist) }
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        OneLine(artist, PixelType.title, p.text)
+                        OneLine("${albums.size} album(s) · ${albums.sumOf { it.tracks.size }} titres", PixelType.small, p.textDim)
+                    }
+                    PixelIcon(PixelIcons.Next, size = 12.dp, tint = p.textDim)
+                }
+                androidx.compose.foundation.lazy.LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(albums, key = { it.id }) { album ->
+                        Column(Modifier.width(104.dp).clickable { nav.collection(CollectionKind.ALBUM, album.id.toString()) }) {
+                            Box {
+                                AlbumArt(album.tracks.first(), Modifier.size(104.dp), pixels = 24)
+                                if (album.tracks.any { c.newTracks.isNew(it, heard) })
+                                    com.orphee.player.ui.components.NewBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            OneLine(album.title, PixelType.bodySmall, p.text)
+                            OneLine(if (album.year > 0) "${album.year}" else "${album.tracks.size} titres", PixelType.small, p.textDim)
+                        }
+                    }
+                }
+            }
         }
     }
 }
