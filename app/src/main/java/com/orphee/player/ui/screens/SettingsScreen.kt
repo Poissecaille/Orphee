@@ -103,6 +103,12 @@ fun SettingsScreen(nav: Nav) {
                 "Copies identiques (titre, artiste, album, durée) cachées, fichiers conservés" +
                     if (s.hideDuplicates && library.hiddenDuplicates > 0) " · ${library.hiddenDuplicates} masquée(s)" else "",
                 s.hideDuplicates) { v -> scope.launch { c.settings.setHideDuplicates(v) } }
+            var dupDialog by remember { mutableStateOf(false) }
+            PixelTextButton("Rechercher les doublons probables", { dupDialog = true }, icon = PixelIcons.Search,
+                modifier = Modifier.padding(top = 6.dp))
+            Text("Même artiste, titre très proche (« Official Video », « Remastered »… ignorés) et durée quasi identique. Rien n'est supprimé sans confirmation.",
+                style = PixelType.small, color = p.textDim, modifier = Modifier.padding(top = 4.dp))
+            if (dupDialog) DuplicatesDialog { dupDialog = false }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PixelTextButton(if (scanning) "Scan…" else "Rescanner", { c.music.rescan() }, icon = PixelIcons.Refresh)

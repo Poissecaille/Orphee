@@ -101,6 +101,7 @@ class MusicRepository(
         }
         // styles : « nordic » → « Nordic », variantes d'écriture regroupées
         val withOverrides = GenreNames.canonicalize(withOverrides0)
+        allWithDuplicates = withOverrides
         // doublons : même titre, artiste, album et durée (à 2 s près) → on garde le plus ancien
         val unique = withOverrides
             .groupBy { t -> listOf(t.title, t.artist, t.album).joinToString("|") { it.lowercase().trim() } + "|" + (t.durationMs + 1000) / 2000 }
@@ -118,6 +119,10 @@ class MusicRepository(
             reloadJob = scope.launch { delay(1500); reload() }
         }
     }
+
+    /** Tous les titres retenus (corrections appliquées), doublons exacts compris, pour la recherche de doublons. */
+    @Volatile var allWithDuplicates: List<Track> = emptyList()
+        private set
 
     /** Titres bruts (tags des fichiers, sans corrections), pour la sauvegarde. */
     fun rawTracks(): List<Track> = allTracks.value
