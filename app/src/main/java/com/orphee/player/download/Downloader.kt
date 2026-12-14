@@ -269,6 +269,14 @@ class Downloader(
         tmp.renameTo(queueFile)
     }
 
+    private fun isFilterBug(msg: String?): Boolean {
+        val m = msg?.lowercase() ?: return false
+        return "not supported between instances" in m || "match_filter" in m || "match-filter" in m ||
+            "invalid filter" in m
+    }
+    private fun isFilterBug(e: Throwable): Boolean =
+        generateSequence(e) { it.cause }.any { isFilterBug(it.message) }
+
     private fun restoreQueue() = runCatching {
         if (!queueFile.exists()) return@runCatching
         val o = JSONObject(queueFile.readText())
@@ -287,10 +295,15 @@ class Downloader(
                 forcedArtist = j.optStr("forcedArtist"),
                 keepOriginalArtist = j.optBoolean("keep", true),
                 // un titre interrompu en plein traitement repart du début
-                status = if (st == JobStatus.ERROR || st == JobStatus.CANCELED) st else JobStatus.QUEUED,
-                message = if (st == JobStatus.ERROR) j.optStr("message") else null,
+                status = when {
+                    // erreurs techniques corrigées depuis : relancées automatiquement
+                    st == JobStatus.ERROR && isFilterBug(j.optStr("message")) -> JobStatus.QUEUED
+                    st == JobStatus.ERROR || st == JobStatus.CANCELED -> st
+                    else -> JobStatus.QUEUED
+                },
+                message = if (st == JobStatus.ERROR && !isFilterBug(j.optStr("message"))) j.optStr("message") else null,
                 failedStage = j.optStr("failedStage")?.let { n -> runCatching { JobStatus.valueOf(n) }.getOrNull() },
-                attempts = j.optInt("attempts"),
+                attempts = if (isFilterBug(j.optStr("message"))) 0 else j.optInt("attempts"),
             )
         }
         _jobs.value = list
@@ -676,7 +689,7 @@ class Downloader(
                 meta.trackNumber?.let { add(metaArg("track", it.toString())) }
             }.joinToString(" ")
 
-            val req = YoutubeDLRequest(job.url)
+            fun buildReq(withFilter: Boolean) = YoutubeDLRequest(job.url)
                 .addOption("--no-playlist")
                 .addOption("--no-warnings")
                 .addOption("-f", "bestaudio/best")
@@ -688,10 +701,11 @@ class Downloader(
                 .addOption("--postprocessor-args", "ThumbnailsConvertor+ffmpeg_o:-vf crop=ih:ih")
                 .addOption("--postprocessor-args", "ExtractAudio:$ff")
                 .addOption("--no-mtime")
-                .apply { if (maxSec() > 0) addOption("--match-filter", "duration <= ${maxSec()} | !duration") }
+                // "<=?" : passe aussi quand la durée est inconnue (jamais de comparaison str/int)
+                .apply { if (withFilter && maxSec() > 0) addOption("--match-filter", "duration <=? ${maxSec()}") }
                 .addOption("-o", File(out, "track.%(ext)s").absolutePath)
 
-            val ytOut = YoutubeDL.getInstance().execute(req, job.id) { progress, _, line ->
+            val onLine: (Float, Long, String) -> Unit = { progress, _, line ->
                 when {
                     line.contains("[EmbedThumbnail]") ->
                         update(job.id) { it.copy(status = JobStatus.EMBEDDING, progress = 1f) }
@@ -701,10 +715,32 @@ class Downloader(
                 }
                 tick()
             }
+            val ytOut = try {
+                YoutubeDL.getInstance().execute(buildReq(true), job.id, onLine)
+            } catch (e: YoutubeDL.CanceledException) {
+                throw e
+            } catch (e: Exception) {
+                // Filtre de durée refusé par yt-dlp : on retente sans filtre,
+                // la durée est revérifiée sur le MP3 obtenu.
+                if (!isFilterBug(e)) throw e
+                Log.w(TAG, "match-filter rejected, retry without", e)
+                out.listFiles()?.forEach { it.delete() }
+                YoutubeDL.getInstance().execute(buildReq(false), job.id, onLine)
+            }
 
             val mp3 = out.listFiles()?.firstOrNull { it.extension.equals("mp3", true) }
                 ?: if (maxSec() > 0 && (ytOut.out.contains("does not pass filter") || job.url.startsWith("ytsearch"))) throw TooLongException(0)
                 else error("Fichier MP3 introuvable après conversion")
+            // Garde-fou : durée réelle du fichier (au cas où le filtre n'a pas pu s'appliquer)
+            if (maxSec() > 0) {
+                val realSec = runCatching {
+                    android.media.MediaMetadataRetriever().use { r ->
+                        r.setDataSource(mp3.absolutePath)
+                        r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    }
+                }.getOrNull()?.div(1000) ?: 0L
+                if (realSec > maxSec()) { mp3.delete(); throw TooLongException(realSec.toInt()) }
+            }
             // Paroles intégrées au MP3 (USLT texte + SYLT synchronisé), si trouvées sur LRCLIB
             if (s.dlEmbedLyrics) {
                 update(job.id) { it.copy(status = JobStatus.EMBEDDING) }; tick()
