@@ -30,6 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Vidéo écartée car trop longue (album complet en un seul fichier, mix…). */
 class TooLongException(val durationSec: Int) : Exception("trop long")
+/** Vidéo en direct (ou à venir) : jamais téléchargée. */
+class LiveException : Exception("direct")
 
 data class SearchResult(
     val url: String,
@@ -449,7 +451,7 @@ class Downloader(
                 if (entries == null) {
                     SearchOutcome(listOf(json.toResult(q)), null)
                 } else {
-                    val list = (0 until entries.length()).mapNotNull { i -> entries.optJSONObject(i)?.toResult(null) }
+                    val list = (0 until entries.length()).mapNotNull { i -> entries.optJSONObject(i)?.takeUnless { it.isLive() }?.toResult(null) }
                     val plTitle = if (isUrl(q)) json.optString("title").takeIf { it.isNotBlank() } else null
                     val plUrl = if (plTitle != null) json.optString("webpage_url").ifBlank { q } else null
                     val plChannel = (json.optString("channel").ifBlank { json.optString("uploader") })
@@ -459,6 +461,9 @@ class Downloader(
             }
         }
     }
+
+    private fun JSONObject.isLive() =
+        optBoolean("is_live", false) || optString("live_status") in setOf("is_live", "is_upcoming")
 
     private fun JSONObject.toResult(fallbackUrl: String?): SearchResult {
         val id = optString("id")
@@ -667,6 +672,8 @@ class Downloader(
             } ?: run {
                 update(job.id) { it.copy(status = JobStatus.ANALYZING) }; tick()
                 val info = fetchInfo(job.url)
+                if (info.optBoolean("is_live", false) ||
+                    info.optString("live_status") in setOf("is_live", "is_upcoming")) throw LiveException()
                 val dur = info.optDouble("duration", 0.0).toInt()
                 if (tooLong(dur)) throw TooLongException(dur)
                 val guessed = withOnlineGenre(MetadataGuesser.guess(info, job.albumOverride, music.library.value))
@@ -702,7 +709,10 @@ class Downloader(
                 .addOption("--postprocessor-args", "ExtractAudio:$ff")
                 .addOption("--no-mtime")
                 // "<=?" : passe aussi quand la durée est inconnue (jamais de comparaison str/int)
-                .apply { if (withFilter && maxSec() > 0) addOption("--match-filter", "duration <=? ${maxSec()}") }
+                .apply {
+                    if (withFilter) addOption("--match-filter",
+                        if (maxSec() > 0) "!is_live & duration <=? ${maxSec()}" else "!is_live")
+                }
                 .addOption("-o", File(out, "track.%(ext)s").absolutePath)
 
             val onLine: (Float, Long, String) -> Unit = { progress, _, line ->
@@ -729,7 +739,8 @@ class Downloader(
             }
 
             val mp3 = out.listFiles()?.firstOrNull { it.extension.equals("mp3", true) }
-                ?: if (maxSec() > 0 && (ytOut.out.contains("does not pass filter") || job.url.startsWith("ytsearch"))) throw TooLongException(0)
+                ?: if (ytOut.out.contains("does not pass filter") && ytOut.out.contains("is_live")) throw LiveException()
+                else if (maxSec() > 0 && (ytOut.out.contains("does not pass filter") || job.url.startsWith("ytsearch"))) throw TooLongException(0)
                 else error("Fichier MP3 introuvable après conversion")
             // Garde-fou : durée réelle du fichier (au cas où le filtre n'a pas pu s'appliquer)
             if (maxSec() > 0) {
@@ -763,6 +774,8 @@ class Downloader(
                     message = where + (job.playlist?.let { l -> " · playlist « ${l.name} »" } ?: ""))
             }
             withContext(Dispatchers.Main) { music.reload(); onTrackDone?.invoke() }
+        } catch (e: LiveException) {
+            update(job.id) { it.copy(status = JobStatus.CANCELED, message = "Ignoré : vidéo en direct") }
         } catch (e: TooLongException) {
             _skippedLong.update { n -> n + 1 }
             update(job.id) {
