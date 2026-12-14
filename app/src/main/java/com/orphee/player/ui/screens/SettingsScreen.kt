@@ -99,6 +99,12 @@ fun SettingsScreen(nav: Nav) {
             Choices(listOf(0, 15, 30, 60), s.minDurationSec, { if (it == 0) "Aucune" else "${it}s" }) { v ->
                 scope.launch { c.settings.setMinDuration(v) }
             }
+            Label("Durée maximale d'un titre")
+            Choices(listOf(20, 30, 45, 60, 0), s.dlMaxMinutes, { if (it == 0) "Aucune" else "$it min" }) { v ->
+                scope.launch { c.settings.setDlMaxMinutes(v) }
+            }
+            Text("Au téléchargement, les vidéos plus longues sont ignorées : ce sont souvent des albums entiers en un seul fichier. Les vidéos en direct sont toujours ignorées.",
+                style = PixelType.small, color = p.textDim, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
             ToggleRow("Masquer les doublons",
                 "Copies identiques (titre, artiste, album, durée) cachées, fichiers conservés" +
                     if (s.hideDuplicates && library.hiddenDuplicates > 0) " · ${library.hiddenDuplicates} masquée(s)" else "",

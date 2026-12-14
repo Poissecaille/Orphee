@@ -226,6 +226,7 @@ private fun GroupList(
 }
 
 /** Onglet Styles : appui long = renommer / fusionner ; détection auto des « Sans genre ». */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GenresTab(library: Library, nav: Nav) {
     val c = LocalContainer.current
@@ -233,8 +234,11 @@ private fun GenresTab(library: Library, nav: Nav) {
     var editing by remember { mutableStateOf<String?>(null) }
     val fix by c.genreAutoFix.state.collectAsStateWithLifecycle()
     val unknown = library.genres.firstOrNull { it.name == com.orphee.player.download.MetadataGuesser.UNKNOWN_GENRE }
-    GroupList(
-        library.genres.map { Triple(it.name, "${it.tracks.size} titres", it.name) }, PixelIcons.Tag,
+    val settings by c.settings.settings.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    PinchMorphGrid(
+        library.genres, key = { it.name }, gridMode = settings.genresAsGrid,
+        onModeChange = { grid -> scope.launch { c.settings.setGenresAsGrid(grid) } },
         header = {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text("Appui long sur un style pour le renommer ou le fusionner.", style = PixelType.small, color = p.textDim)
@@ -255,8 +259,20 @@ private fun GenresTab(library: Library, nav: Nav) {
                 }
             }
         },
-        onLongPress = { editing = it },
-    ) { nav.collection(CollectionKind.GENRE, it) }
+    ) { g, t, cell ->
+        MorphTile(
+            t, cell,
+            Modifier.combinedClickable(
+                onClick = { nav.collection(CollectionKind.GENRE, g.name) },
+                onLongClick = { editing = g.name },
+            ),
+            listCover = 44.dp,
+            cover = { m -> TrackMosaic(g.tracks, m.fillMaxSize(), empty = PixelIcons.Tag) },
+        ) {
+            OneLine(g.name, PixelType.body, p.text)
+            OneLine("${g.tracks.size} titres", PixelType.bodySmall, p.textDim)
+        }
+    }
     editing?.let { name ->
         library.genres.firstOrNull { it.name == name }?.let { g ->
             StyleEditDialog(g.name, g.tracks, library.genres.map { it.name }) { editing = null }
@@ -275,7 +291,12 @@ private fun DiscosTab(library: Library, nav: Nav) {
             .map { (artist, albums) -> artist to albums.sortedWith(compareBy({ it.year.takeIf { y -> y > 0 } ?: 9999 }, { it.title.lowercase() })) }
             .sortedBy { it.first.lowercase() }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+    val settings by c.settings.settings.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // pincement : petites pochettes (beaucoup d'artistes à l'écran) ⇄ grandes pochettes
+    val pm = rememberPinchMorph(settings.discosLarge) { big -> scope.launch { c.settings.setDiscosLarge(big) } }
+    val cover = androidx.compose.ui.unit.lerp(76.dp, 150.dp, pm.t.value)
+    LazyColumn(Modifier.fillMaxSize().then(pm.modifier), contentPadding = PaddingValues(bottom = 16.dp)) {
         items(groups, key = { it.first }) { (artist, albums) ->
             Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
                 Row(
@@ -294,9 +315,9 @@ private fun DiscosTab(library: Library, nav: Nav) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(albums, key = { it.id }) { album ->
-                        Column(Modifier.width(104.dp).clickable { nav.collection(CollectionKind.ALBUM, album.id.toString()) }) {
+                        Column(Modifier.width(cover).clickable { nav.collection(CollectionKind.ALBUM, album.id.toString()) }) {
                             Box {
-                                AlbumArt(album.tracks.first(), Modifier.size(104.dp), pixels = 24)
+                                AlbumArt(album.tracks.first(), Modifier.size(cover), pixels = 24)
                                 if (album.tracks.any { c.newTracks.isNew(it, heard) })
                                     com.orphee.player.ui.components.NewBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
                             }
@@ -313,14 +334,27 @@ private fun DiscosTab(library: Library, nav: Nav) {
 
 /** Mosaïque 2×2 des pochettes des albums de l'artiste (une seule pochette s'il n'a qu'un album). */
 @Composable
-private fun ArtistMosaic(a: com.orphee.player.data.Artist, modifier: Modifier = Modifier) {
-    val covers = remember(a) { a.tracks.distinctBy { it.albumKey }.take(4) }
+private fun ArtistMosaic(a: com.orphee.player.data.Artist, modifier: Modifier = Modifier) = TrackMosaic(a.tracks, modifier)
+
+/** Mosaïque 2×2 des pochettes d'albums distincts d'une liste de titres (icône si vide). */
+@Composable
+private fun TrackMosaic(
+    tracks: List<com.orphee.player.data.Track>, modifier: Modifier = Modifier,
+    empty: PixelGlyph = PixelIcons.Playlist,
+) {
+    val p = LocalPalette.current
+    val covers = remember(tracks) { tracks.distinctBy { it.albumKey }.take(4) }
     Box(modifier.aspectRatio(1f)) {
-        if (covers.size < 4) AlbumArt(covers.first(), Modifier.fillMaxSize(), pixels = 32)
-        else Column(Modifier.fillMaxSize()) {
-            listOf(covers.take(2), covers.drop(2)).forEach { row ->
-                Row(Modifier.weight(1f)) {
-                    row.forEach { t -> AlbumArt(t, Modifier.weight(1f).fillMaxHeight(), pixels = 16) }
+        when {
+            covers.isEmpty() -> Box(Modifier.fillMaxSize().background(p.surface), contentAlignment = Alignment.Center) {
+                PixelIcon(empty, size = 22.dp, tint = p.accent)
+            }
+            covers.size < 4 -> AlbumArt(covers.first(), Modifier.fillMaxSize(), pixels = 32)
+            else -> Column(Modifier.fillMaxSize()) {
+                listOf(covers.take(2), covers.drop(2)).forEach { row ->
+                    Row(Modifier.weight(1f)) {
+                        row.forEach { t -> AlbumArt(t, Modifier.weight(1f).fillMaxHeight(), pixels = 16) }
+                    }
                 }
             }
         }
@@ -406,40 +440,49 @@ private fun PlaylistsTab(nav: Nav) {
                 if (sel.size < 2) Text("Sélectionne au moins 2 playlists pour les fusionner.", style = PixelType.small, color = p.textDim)
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (sel.isEmpty()) item {
-                Row(Modifier.padding(16.dp)) {
+        val settings by c.settings.settings.collectAsStateWithLifecycle()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        PinchMorphGrid(
+            playlists, key = { it.id }, gridMode = settings.playlistsAsGrid,
+            onModeChange = { grid -> scope.launch { c.settings.setPlaylistsAsGrid(grid) } },
+            header = if (sel.isEmpty()) ({
+                Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
                     PixelTextButton("Nouvelle playlist", { creating = true }, icon = PixelIcons.Plus)
                 }
-            }
-            items(playlists, key = { it.id }) { pl ->
-                val index = sel.indexOf(pl.id)
-                val selected = index >= 0
-                val toggle = { sel = if (selected) sel - pl.id else sel + pl.id }
-                Row(
-                    Modifier.fillMaxWidth()
-                        .background(if (selected) p.accent.copy(alpha = 0.22f) else p.background)
-                        .combinedClickable(
-                            onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.PLAYLIST, pl.id) },
-                            onLongClick = toggle,
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (sel.isNotEmpty()) {
-                        // numéro d'ordre de fusion
-                        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
-                            if (selected) Text("${index + 1}", style = PixelType.label, color = p.accent) else SelectBox(false)
+            }) else null,
+        ) { pl, t, cell ->
+            val index = sel.indexOf(pl.id)
+            val selected = index >= 0
+            val toggle = { sel = if (selected) sel - pl.id else sel + pl.id }
+            val tracks = remember(pl.trackIds, library) { pl.trackIds.mapNotNull { library.byId[it] } }
+            MorphTile(
+                t, cell,
+                Modifier.background(if (selected) p.accent.copy(alpha = 0.22f) else androidx.compose.ui.graphics.Color.Transparent)
+                    .combinedClickable(
+                        onClick = { if (sel.isNotEmpty()) toggle() else nav.collection(CollectionKind.PLAYLIST, pl.id) },
+                        onLongClick = toggle,
+                    ),
+                listCover = 44.dp,
+                cover = { m ->
+                    Box(m) {
+                        TrackMosaic(tracks, Modifier.fillMaxSize(),
+                            empty = if (pl.id == PlaylistRepository.FAVORITES_ID) PixelIcons.Heart else PixelIcons.Playlist)
+                        if (pl.id == PlaylistRepository.FAVORITES_ID && tracks.isNotEmpty())
+                            PixelIcon(PixelIcons.Heart, size = 14.dp, tint = p.accent,
+                                modifier = Modifier.align(Alignment.BottomEnd).background(p.background).padding(3.dp))
+                        if (sel.isNotEmpty()) {
+                            // numéro d'ordre de fusion
+                            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                                if (selected) Text("${index + 1}", style = PixelType.label, color = p.background,
+                                    modifier = Modifier.background(p.accent).padding(horizontal = 5.dp, vertical = 1.dp))
+                                else SelectBox(false)
+                            }
                         }
-                        Spacer(Modifier.width(12.dp))
                     }
-                    PixelIcon(if (pl.id == PlaylistRepository.FAVORITES_ID) PixelIcons.Heart else PixelIcons.Playlist, size = 22.dp, tint = p.accent)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        OneLine(pl.name, PixelType.body, p.text)
-                        OneLine("${pl.trackIds.size} titres" + if (pl.source != null) " · YouTube" else "", PixelType.bodySmall, p.textDim)
-                    }
-                }
+                },
+            ) {
+                OneLine(pl.name, PixelType.body, if (selected) p.accent else p.text)
+                OneLine("${pl.trackIds.size} titres" + if (pl.source != null) " · YouTube" else "", PixelType.bodySmall, p.textDim)
             }
         }
     }

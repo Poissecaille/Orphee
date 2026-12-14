@@ -516,13 +516,6 @@ private fun OptionsTab(navToDrive: () -> Unit) {
         Text("Les tags MP3 (titre, artiste, album, style, année, pochette) sont écrits dans tous les cas : la bibliothèque classe aussi par album, artiste et style.",
             style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
 
-        SectionTitle("Durée maximale d'une vidéo", Modifier.padding(top = 14.dp))
-        Choices(listOf(20, 30, 45, 60, 0), s.dlMaxMinutes, { if (it == 0) "Sans limite" else "$it min" }) { v ->
-            scope.launch { c.settings.setDlMaxMinutes(v) }
-        }
-        Text("Les vidéos plus longues sont ignorées : dans une playlist, ce sont souvent des albums entiers en un seul fichier.",
-            style = PixelType.bodySmall, color = p.textDim, modifier = Modifier.padding(top = 6.dp))
-
         SectionTitle("Égalisation du volume", Modifier.padding(top = 14.dp))
         Choices(listOf(-14, -16, -11, 0), s.dlLoudness, {
             when (it) { -14 -> "-14 LUFS (standard)"; -16 -> "-16 (doux)"; -11 -> "-11 (fort)"; else -> "Désactivée" }

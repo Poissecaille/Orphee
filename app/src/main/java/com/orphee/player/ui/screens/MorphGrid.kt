@@ -32,6 +32,46 @@ import androidx.compose.ui.unit.lerp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/** État d'un pincement : t va de 0 (mode serré) à 1 (mode large) en suivant les doigts. */
+class PinchMorph(val t: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, val modifier: Modifier)
+
+@Composable
+fun rememberPinchMorph(expanded: Boolean, onChange: (Boolean) -> Unit): PinchMorph {
+    val scope = rememberCoroutineScope()
+    val t = remember { Animatable(if (expanded) 1f else 0f) }
+    var gesturing by remember { mutableStateOf(false) }
+    val current by androidx.compose.runtime.rememberUpdatedState(expanded)
+    val change by androidx.compose.runtime.rememberUpdatedState(onChange)
+    // réglage chargé ou modifié ailleurs : on s'y aligne en douceur
+    LaunchedEffect(expanded) { if (!gesturing) t.animateTo(if (expanded) 1f else 0f, tween(320)) }
+    val mod = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            var zoom = 1f
+            var start = t.value
+            var active = false
+            do {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                if (ev.changes.count { it.pressed } >= 2) {
+                    if (!active) { active = true; gesturing = true; start = t.value; zoom = 1f }
+                    zoom *= ev.calculateZoom()
+                    // écarter de 40 % = passage complet
+                    val target = (start + (zoom - 1f) * 2.5f).coerceIn(0f, 1f)
+                    scope.launch { t.snapTo(target) }
+                }
+            } while (ev.changes.any { it.pressed })
+            if (active) {
+                val big = t.value > 0.5f
+                scope.launch {
+                    t.animateTo(if (big) 1f else 0f, tween(260))
+                    gesturing = false
+                }
+                if (big != current) change(big)
+            }
+        }
+    }
+    return remember(t) { PinchMorph(t, mod) }
+}
+
 /**
  * Liste ⇄ grille pilotée au pincement : la transition suit les doigts (t = 0 liste, 1 grille),
  * les éléments changent de taille et se déplacent vers leur nouvelle place, puis l'animation
@@ -44,51 +84,27 @@ fun <T> PinchMorphGrid(
     key: (T) -> Any,
     gridMode: Boolean,
     onModeChange: (Boolean) -> Unit,
+    header: (@Composable () -> Unit)? = null,
     item: @Composable (item: T, t: Float, gridCell: Dp) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val t = remember { Animatable(if (gridMode) 1f else 0f) }
-    var gesturing by remember { mutableStateOf(false) }
-    // réglage chargé ou modifié ailleurs : on s'y aligne en douceur
-    LaunchedEffect(gridMode) { if (!gesturing) t.animateTo(if (gridMode) 1f else 0f, tween(320)) }
+    val pm = rememberPinchMorph(gridMode, onModeChange)
+    val t = pm.t
     val columns by remember { derivedStateOf { if (t.value > 0.5f) 2 else 1 } }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pad = 12.dp
         val gap = 12.dp
         val gridCell = (maxWidth - pad * 2 - gap) / 2
-        val pinch = Modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                var zoom = 1f
-                var start = t.value
-                var active = false
-                do {
-                    val ev = awaitPointerEvent(PointerEventPass.Initial)
-                    if (ev.changes.count { it.pressed } >= 2) {
-                        if (!active) { active = true; gesturing = true; start = t.value; zoom = 1f }
-                        zoom *= ev.calculateZoom()
-                        // écarter de 40 % = passage complet liste → grille
-                        val target = (start + (zoom - 1f) * 2.5f).coerceIn(0f, 1f)
-                        scope.launch { t.snapTo(target) }
-                    }
-                } while (ev.changes.any { it.pressed })
-                if (active) {
-                    val grid = t.value > 0.5f
-                    scope.launch {
-                        t.animateTo(if (grid) 1f else 0f, tween(260))
-                        gesturing = false
-                    }
-                    if (grid != gridMode) onModeChange(grid)
-                }
-            }
-        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
-            modifier = Modifier.fillMaxSize().then(pinch),
+            modifier = Modifier.fillMaxSize().then(pm.modifier),
             contentPadding = PaddingValues(horizontal = pad, vertical = lerp(6.dp, pad, t.value)),
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalArrangement = Arrangement.spacedBy(lerp(2.dp, 16.dp, t.value)),
         ) {
+            header?.let { h ->
+                item(key = "__header", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { h() }
+            }
             items(items, key = key) { x ->
                 androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
                     item(x, t.value, gridCell)
