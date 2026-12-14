@@ -137,7 +137,12 @@ private fun TracksTab(library: Library, nav: Nav) {
             onClear = { sel = emptySet() },
             onSelectAll = { sel = library.tracks.map { it.id }.toSet() },
         )
-        LazyColumn(Modifier.fillMaxSize()) {
+        val c = LocalContainer.current
+        val settings by c.settings.settings.collectAsStateWithLifecycle()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        // pincer = liste compacte (une ligne, sans pochette) ; écarter = liste normale
+        val pm = rememberPinchMorph(!settings.tracksCompact) { normal -> scope.launch { c.settings.setTracksCompact(!normal) } }
+        LazyColumn(Modifier.fillMaxSize().then(pm.modifier)) {
             if (sel.isEmpty()) item { PlayAllRow(library.tracks, "${library.tracks.size} titres", showAddToPlaylist = false) }
             itemsIndexed(library.tracks, key = { _, t -> t.id }) { i, t ->
                 val toggle = { sel = if (t.id in sel) sel - t.id else sel + t.id }
@@ -147,6 +152,7 @@ private fun TracksTab(library: Library, nav: Nav) {
                     nav = nav,
                     selected = if (sel.isNotEmpty()) t.id in sel else null,
                     onLongClick = toggle,
+                    density = pm.t.value,
                 )
             }
         }

@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.orphee.player.data.PlaylistRepository
@@ -106,6 +107,8 @@ fun TrackRow(
     /** Mode sélection : null = désactivé (appui long = menu). */
     selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
+    /** 1 = ligne normale, 0 = compacte (une ligne, sans pochette) ; intermédiaire pendant le pincement. */
+    density: Float = 1f,
 ) {
     val container = LocalContainer.current
     val p = LocalPalette.current
@@ -121,7 +124,7 @@ fun TrackRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = androidx.compose.ui.unit.lerp(34.dp, 60.dp, density))
             .background(
                 when {
                     selected == true -> p.accent.copy(alpha = 0.22f)
@@ -130,7 +133,8 @@ fun TrackRow(
                 }
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick ?: { menu = true })
-            .padding(start = 16.dp, end = 0.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 0.dp, top = androidx.compose.ui.unit.lerp(1.dp, 6.dp, density),
+                bottom = androidx.compose.ui.unit.lerp(1.dp, 6.dp, density)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selected != null) {
@@ -139,16 +143,21 @@ fun TrackRow(
         }
         if (leading != null) {
             Text(leading, style = PixelType.label, color = p.textDim, modifier = Modifier.width(32.dp))
-        } else if (showArt) {
-            AlbumArt(track, Modifier.size(44.dp), pixels = 16, border = false)
-            Spacer(Modifier.width(12.dp))
+        } else if (showArt && density > 0.01f) {
+            AlbumArt(track, Modifier.size(44.dp * density).graphicsLayer { alpha = density }, pixels = 16, border = false)
+            Spacer(Modifier.width(12.dp * density))
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isNew) { com.orphee.player.ui.components.NewBadge(); Spacer(Modifier.width(6.dp)) }
-                OneLine(track.title, PixelType.body, if (current) p.accent else p.text)
+                OneLine(track.title, PixelType.body, if (current) p.accent else p.text, Modifier.weight(1f, fill = false))
+                if (density < 0.5f) {
+                    Spacer(Modifier.width(8.dp))
+                    OneLine(track.artist, PixelType.bodySmall, p.textDim, Modifier.weight(1f, fill = false))
+                }
             }
-            OneLine("${track.artist} · ${formatDuration(track.durationMs)}", PixelType.bodySmall, p.textDim)
+            if (density >= 0.5f) OneLine("${track.artist} · ${formatDuration(track.durationMs)}", PixelType.bodySmall, p.textDim,
+                Modifier.graphicsLayer { alpha = ((density - 0.5f) * 2f).coerceIn(0f, 1f) })
         }
         if (current && state.isPlaying) PixelIcon(PixelIcons.Equalizer, size = 14.dp, tint = p.accent)
         if (selected == null) Box {

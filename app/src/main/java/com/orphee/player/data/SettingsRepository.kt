@@ -64,6 +64,7 @@ data class AppSettings(
     val genresAsGrid: Boolean = false,
     val playlistsAsGrid: Boolean = false,
     val discosLarge: Boolean = false,
+    val tracksCompact: Boolean = false,
     val mascot: String = "walkman",
     /** Recherche des paroles en ligne (LRCLIB). */
     val lyricsOnline: Boolean = true,
@@ -138,6 +139,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val genresGrid = booleanPreferencesKey("genres_grid")
         val playlistsGrid = booleanPreferencesKey("playlists_grid")
         val discosLarge = booleanPreferencesKey("discos_large")
+        val tracksCompact = booleanPreferencesKey("tracks_compact")
         val mascot = stringPreferencesKey("mascot")
         val lyricsOnline = booleanPreferencesKey("lyrics_online")
         val artStyle = stringPreferencesKey("art_style")
@@ -203,6 +205,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             genresAsGrid = this[Keys.genresGrid] ?: d.genresAsGrid,
             playlistsAsGrid = this[Keys.playlistsGrid] ?: d.playlistsAsGrid,
             discosLarge = this[Keys.discosLarge] ?: d.discosLarge,
+            tracksCompact = this[Keys.tracksCompact] ?: d.tracksCompact,
             mascot = this[Keys.mascot] ?: d.mascot,
             lyricsOnline = this[Keys.lyricsOnline] ?: d.lyricsOnline,
             artStyle = this[Keys.artStyle]?.let { runCatching { ArtStyle.valueOf(it) }.getOrNull() } ?: d.artStyle,
@@ -262,6 +265,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setGenresAsGrid(v: Boolean) = edit { it[Keys.genresGrid] = v }
     suspend fun setPlaylistsAsGrid(v: Boolean) = edit { it[Keys.playlistsGrid] = v }
     suspend fun setDiscosLarge(v: Boolean) = edit { it[Keys.discosLarge] = v }
+    suspend fun setTracksCompact(v: Boolean) = edit { it[Keys.tracksCompact] = v }
     suspend fun setMascot(v: String) = edit { it[Keys.mascot] = v }
     suspend fun setLyricsOnline(v: Boolean) = edit { it[Keys.lyricsOnline] = v }
     suspend fun setArtStyle(v: ArtStyle) = edit { it[Keys.artStyle] = v.name }
