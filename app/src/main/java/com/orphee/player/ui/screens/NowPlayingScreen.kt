@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,7 +100,7 @@ fun NowPlayingScreen(nav: Nav) {
     var closing by remember { mutableStateOf(false) }
     val swipeDown = Modifier.pointerInput(Unit) {
         val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+        detectVerticalDragGestures(
             onDragStart = { tracker.resetTracking() },
             onDragEnd = {
                 val v = tracker.calculateVelocity().y
