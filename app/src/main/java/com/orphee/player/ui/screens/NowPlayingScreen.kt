@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,8 +93,31 @@ fun NowPlayingScreen(nav: Nav) {
     val steps = settings.skipSteps
     val gestureStep = steps.getOrElse(1) { 10 }
 
+    // Glisser vers le bas pour fermer : l'écran suit le doigt, se ferme au-delà d'un quart
+    // de hauteur ou sur un geste rapide, sinon revient en place.
+    val dragY = remember { androidx.compose.animation.core.Animatable(0f) }
+    var closing by remember { mutableStateOf(false) }
+    val swipeDown = Modifier.pointerInput(Unit) {
+        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+            onDragStart = { tracker.resetTracking() },
+            onDragEnd = {
+                val v = tracker.calculateVelocity().y
+                if (!closing && (dragY.value > size.height * 0.25f || (v > 1500f && dragY.value > 40f))) {
+                    closing = true; nav.back()
+                } else scope.launch { dragY.animateTo(0f, androidx.compose.animation.core.spring()) }
+            },
+            onDragCancel = { scope.launch { dragY.animateTo(0f) } },
+        ) { change, dy ->
+            tracker.addPosition(change.uptimeMillis, change.position)
+            change.consume()
+            scope.launch { dragY.snapTo((dragY.value + dy).coerceAtLeast(0f)) }
+        }
+    }
     Column(
-        Modifier.fillMaxSize().background(p.background).statusBarsPadding().navigationBarsPadding(),
+        Modifier.fillMaxSize().then(swipeDown)
+            .offset { androidx.compose.ui.unit.IntOffset(0, dragY.value.toInt()) }
+            .background(p.background).statusBarsPadding().navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Barre du haut
