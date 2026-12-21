@@ -89,6 +89,8 @@ fun DownloadScreen(nav: Nav) {
     var batch by remember { mutableStateOf<SearchOutcome?>(null) }
     var imported by remember { mutableStateOf<com.orphee.player.download.ImportedList?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
+    // titres à retirer de la liste affichée (confirmation)
+    var removing by remember { mutableStateOf<List<SearchResult>?>(null) }
 
     LaunchedEffect(Unit) { if (dl.ensureReady()) dl.autoUpdateIfDue() }
 
@@ -202,16 +204,27 @@ fun DownloadScreen(nav: Nav) {
                                     PixelTextButton("Tout", { batch = o }, icon = PixelIcons.Download)
                                 }
                             }
+                            if (o.results.size > 1) item {
+                                Column(Modifier.padding(horizontal = 16.dp)) {
+                                    Text("Glisse un titre vers la gauche ou la droite pour le retirer de la liste.",
+                                        style = PixelType.small, color = p.textDim)
+                                    val dead = o.results.filter { it.unavailable }
+                                    if (dead.isNotEmpty()) PixelTextButton("Retirer les ${dead.size} indisponible(s)",
+                                        { removing = dead }, icon = PixelIcons.Trash, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+                                }
+                            }
                             items(o.results, key = { it.url }) { r ->
                                 val queued = jobs.any { it.url == r.url && it.status != JobStatus.CANCELED && it.status != JobStatus.ERROR }
+                                SwipeRemove(onRemove = { removing = listOf(r) }) {
                                 Row(
-                                    Modifier.fillMaxWidth().clickable(enabled = !queued) { pick(r) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    Modifier.fillMaxWidth().background(p.background).clickable(enabled = !queued && !r.unavailable) { pick(r) }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     PixelIcon(PixelIcons.Note, size = 18.dp, tint = p.accent)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        OneLine(r.title, PixelType.body, p.text)
+                                        OneLine(r.title, PixelType.body, if (r.unavailable) p.textDim else p.text)
                                         OneLine(
                                             listOf(r.channel, if (r.durationSec > 0) formatDuration(r.durationSec * 1000L) else "")
                                                 .filter { it.isNotBlank() }.joinToString(" · "),
@@ -219,6 +232,7 @@ fun DownloadScreen(nav: Nav) {
                                         )
                                     }
                                     PixelIcon(if (queued) PixelIcons.Check else PixelIcons.Download, size = 18.dp, tint = if (queued) p.accent else p.text)
+                                }
                                 }
                             }
                         }
@@ -262,14 +276,35 @@ fun DownloadScreen(nav: Nav) {
             ?: o.playlistTitle.orEmpty()
         PlaylistBatchDialog(
             playlistTitle = o.playlistTitle.orEmpty(),
-            count = o.results.size,
+            count = o.results.count { !it.unavailable },
             suggestedArtist = suggested,
             onDismiss = { batch = null },
         ) { artist, album ->
-            o.results.forEach { r -> dl.enqueue(r.url, r.title, null, album, linkFor(o, r), forcedArtist = artist) }
+            o.results.filterNot { it.unavailable }.forEach { r -> dl.enqueue(r.url, r.title, null, album, linkFor(o, r), forcedArtist = artist) }
             batch = null
             tab = DlTab.QUEUE
         }
+    }
+
+    removing?.let { list ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            containerColor = p.surface,
+            title = { Text(if (list.size == 1) "RETIRER CE TITRE ?" else "RETIRER ${list.size} TITRES ?", style = PixelType.title, color = p.accent) },
+            text = {
+                Text((if (list.size == 1) "« ${list[0].title} »\n\n" else "") +
+                    "Retiré de cette liste : il ne sera pas téléchargé avec « Tout ». Rien n'est supprimé sur YouTube.",
+                    style = PixelType.body, color = p.textDim)
+            },
+            confirmButton = {
+                PixelTextButton("Retirer", {
+                    val gone = list.map { it.url }.toSet()
+                    outcome = outcome?.let { o -> o.copy(results = o.results.filter { it.url !in gone }) }
+                    removing = null
+                }, icon = PixelIcons.Trash, selected = true)
+            },
+            dismissButton = { PixelTextButton("Annuler", { removing = null }) },
+        )
     }
 
     editing?.let { (r, meta) ->
@@ -373,6 +408,35 @@ private fun StopAllDialog(count: Int, onDismiss: () -> Unit, onConfirm: () -> Un
         confirmButton = { PixelTextButton("Oui, tout arrêter", onConfirm, selected = true) },
         dismissButton = { PixelTextButton("Annuler", onDismiss) },
     )
+}
+
+/** Ligne de résultat : glisser dans un sens ou l'autre = demander à la retirer (jamais sans confirmation). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeRemove(onRemove: () -> Unit, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { v ->
+            if (v != androidx.compose.material3.SwipeToDismissBoxValue.Settled) onRemove()
+            false
+        },
+        positionalThreshold = { it * 0.35f },
+    )
+    androidx.compose.material3.SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val dir = state.dismissDirection
+            if (dir != androidx.compose.material3.SwipeToDismissBoxValue.Settled) Row(
+                Modifier.fillMaxSize().background(p.surfaceHigh).padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (dir == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd) Arrangement.Start else Arrangement.End,
+            ) {
+                PixelIcon(PixelIcons.Trash, size = 16.dp, tint = p.accent)
+                Spacer(Modifier.width(10.dp))
+                Text("RETIRER", style = PixelType.title, color = p.accent)
+            }
+        },
+    ) { content() }
 }
 
 /** Carte de la file : glisser → = relancer, ← = retirer de la liste (toujours avec confirmation). */

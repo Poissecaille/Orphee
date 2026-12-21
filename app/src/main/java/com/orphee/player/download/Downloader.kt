@@ -38,7 +38,11 @@ data class SearchResult(
     val title: String,
     val channel: String,
     val durationSec: Int,
-)
+) {
+    /** Vidéo supprimée, privée ou sans titre dans la playlist. */
+    val unavailable get() = title == UNAVAILABLE
+    companion object { const val UNAVAILABLE = "Vidéo indisponible" }
+}
 
 data class SearchOutcome(
     val results: List<SearchResult>,
@@ -473,7 +477,8 @@ class Downloader(
         if (dur > 0) knownDurations[url] = dur
         return SearchResult(
             url = url,
-            title = optString("title").ifBlank { id },
+            title = optString("title").takeUnless { isNull("title") || it.isBlank() || it == "null" }
+                ?.takeUnless { it == "[Deleted video]" || it == "[Private video]" } ?: SearchResult.UNAVAILABLE,
             channel = optString("channel").ifBlank { optString("uploader") },
             durationSec = dur,
         )
