@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.orphee.player.data.Track
 import com.orphee.player.share.ShareCard
 import com.orphee.player.ui.components.PixelIcons
@@ -51,9 +52,15 @@ fun ShareCardDialog(track: Track, onDismiss: () -> Unit) {
                 else Image(b.asImageBitmap(), null, Modifier.fillMaxWidth(), filterQuality = FilterQuality.None)
             }
         },
+        // boutons centrés sous la carte (AlertDialog les colle à droite par défaut)
         confirmButton = {
-            PixelTextButton("Partager", { card?.let { ShareCard.share(ctx, it, track); onDismiss() } }, icon = PixelIcons.Share)
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            ) {
+                PixelTextButton("Fermer", onDismiss)
+                PixelTextButton("Partager", { card?.let { ShareCard.share(ctx, it, track); onDismiss() } }, icon = PixelIcons.Share)
+            }
         },
-        dismissButton = { PixelTextButton("Fermer", onDismiss) },
     )
 }
