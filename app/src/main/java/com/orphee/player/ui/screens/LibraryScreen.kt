@@ -78,6 +78,14 @@ fun LibraryScreen(nav: Nav) {
     val loaded by c.music.loaded.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     if (tab !in Tab.entries.indices) tab = 0
+    // glisser horizontalement d'un onglet à l'autre
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = tab) { Tab.entries.size }
+    val tabsRow = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(pager.currentPage) {
+        tab = pager.currentPage
+        tabsRow.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
+    }
 
     Column(Modifier.fillMaxSize().background(p.background)) {
         Row(
@@ -101,20 +109,26 @@ fun LibraryScreen(nav: Nav) {
             PixelIconButton(PixelIcons.Search, { nav.open(Routes.SEARCH) }, size = 20.dp)
             PixelIconButton(PixelIcons.Settings, { nav.open(Routes.SETTINGS) }, size = 20.dp)
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+        androidx.compose.foundation.lazy.LazyRow(
+            Modifier.fillMaxWidth(),
+            state = tabsRow,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Tab.entries.forEachIndexed { i, t ->
-                PixelTextButton(t.label, { tab = i }, selected = tab == i, icon = t.glyph)
+            items(Tab.entries.size) { i ->
+                val t = Tab.entries[i]
+                PixelTextButton(t.label, { scope.launch { pager.animateScrollToPage(i) } },
+                    selected = pager.currentPage == i, icon = t.glyph)
             }
         }
 
-        when {
+        androidx.compose.foundation.pager.HorizontalPager(
+            pager, Modifier.fillMaxSize(), key = { Tab.entries[it].name },
+        ) { page -> when {
             !loaded -> EmptyState("Recherche des musiques…", PixelIcons.Refresh, mascot = true)
-            library.tracks.isEmpty() && Tab.entries[tab] != Tab.PLAYLISTS ->
+            library.tracks.isEmpty() && Tab.entries[page] != Tab.PLAYLISTS ->
                 EmptyState("Aucune musique trouvée.\nAjoute un dossier dans les réglages\nou télécharge des titres.", PixelIcons.Folder, mascot = true)
-            else -> when (Tab.entries[tab]) {
+            else -> when (Tab.entries[page]) {
                 Tab.TRACKS -> TracksTab(library, nav)
                 Tab.ALBUMS -> AlbumsTab(library, nav)
                 Tab.DISCOS -> DiscosTab(library, nav)
@@ -122,7 +136,7 @@ fun LibraryScreen(nav: Nav) {
                 Tab.GENRES -> GenresTab(library, nav)
                 Tab.PLAYLISTS -> PlaylistsTab(nav)
             }
-        }
+        } }
     }
 }
 
