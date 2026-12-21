@@ -105,6 +105,12 @@ fun SettingsScreen(nav: Nav) {
             }
             Text("Au téléchargement, les vidéos plus longues sont ignorées : ce sont souvent des albums entiers en un seul fichier. Les vidéos en direct sont toujours ignorées.",
                 style = PixelType.small, color = p.textDim, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+            Label("Téléchargements en parallèle")
+            Choices(listOf(1, 2, 3, 4), s.dlParallel, { "$it" }) { v ->
+                scope.launch { c.settings.setDlParallel(v) }
+            }
+            Text("Nombre de titres téléchargés en même temps. Plus c'est haut, plus une playlist va vite, mais le téléphone chauffe et la batterie descend plus vite. 2 ou 3 conseillé.",
+                style = PixelType.small, color = p.textDim, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
             ToggleRow("Masquer les doublons",
                 "Copies identiques (titre, artiste, album, durée) cachées, fichiers conservés" +
                     if (s.hideDuplicates && library.hiddenDuplicates > 0) " · ${library.hiddenDuplicates} masquée(s)" else "",

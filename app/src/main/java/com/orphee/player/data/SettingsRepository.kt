@@ -96,6 +96,7 @@ data class AppSettings(
     val dlLayout: DlLayout = DlLayout.ARTIST_ALBUM,
     /** Cible d'égalisation en LUFS (0 = désactivé). */
     val dlLoudness: Int = -14,
+    val dlParallel: Int = 2,
     /** Durée max d'une vidéo téléchargée (min) ; 0 = sans limite. Évite les albums entiers en un seul fichier. */
     val dlMaxMinutes: Int = 30,
     val dlAskMetadata: Boolean = true,
@@ -161,6 +162,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val dlFolder = stringPreferencesKey("dl_folder")
         val dlLayout = stringPreferencesKey("dl_layout")
         val dlLoudness = intPreferencesKey("dl_loudness")
+        val dlParallel = intPreferencesKey("dl_parallel")
         val dlMaxMinutes = intPreferencesKey("dl_max_minutes")
         val dlAsk = booleanPreferencesKey("dl_ask")
         val dlCreatePlaylist = booleanPreferencesKey("dl_create_playlist")
@@ -227,6 +229,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             dlFolderUri = this[Keys.dlFolder] ?: d.dlFolderUri,
             dlLayout = this[Keys.dlLayout]?.let { runCatching { DlLayout.valueOf(it) }.getOrNull() } ?: d.dlLayout,
             dlLoudness = this[Keys.dlLoudness] ?: d.dlLoudness,
+            dlParallel = this[Keys.dlParallel] ?: d.dlParallel,
             dlMaxMinutes = this[Keys.dlMaxMinutes] ?: d.dlMaxMinutes,
             dlAskMetadata = this[Keys.dlAsk] ?: d.dlAskMetadata,
             dlCreatePlaylist = this[Keys.dlCreatePlaylist] ?: d.dlCreatePlaylist,
@@ -291,6 +294,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun setDlFolder(uri: String?) = edit { if (uri == null) it.remove(Keys.dlFolder) else it[Keys.dlFolder] = uri }
     suspend fun setDlLayout(v: DlLayout) = edit { it[Keys.dlLayout] = v.name }
     suspend fun setDlLoudness(v: Int) = edit { it[Keys.dlLoudness] = v }
+    suspend fun setDlParallel(v: Int) = edit { it[Keys.dlParallel] = v }
     suspend fun setDlMaxMinutes(v: Int) = edit { it[Keys.dlMaxMinutes] = v }
     suspend fun setDlAsk(v: Boolean) = edit { it[Keys.dlAsk] = v }
     suspend fun setDlCreatePlaylist(v: Boolean) = edit { it[Keys.dlCreatePlaylist] = v }

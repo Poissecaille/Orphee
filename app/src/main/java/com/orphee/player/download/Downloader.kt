@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -514,9 +515,10 @@ class Downloader(
         return GenreResolver.online(meta.artist, meta.title)?.let { meta.copy(genre = it) } ?: meta
     }
 
-    private fun fetchInfo(url: String): JSONObject {
+    private fun fetchInfo(url: String, processId: String? = null): JSONObject {
         val req = YoutubeDLRequest(url).addOption("-J").addOption("--no-playlist").addOption("--no-warnings")
-        return JSONObject(YoutubeDL.getInstance().execute(req).out)
+        val inst = YoutubeDL.getInstance()
+        return JSONObject((if (processId != null) inst.execute(req, processId, null) else inst.execute(req)).out)
     }
 
     // ---------------- File de téléchargement ----------------
@@ -526,6 +528,9 @@ class Downloader(
 
     /** Limite de durée en secondes (0 = aucune). */
     private fun maxSec() = settings.settings.value.dlMaxMinutes * 60
+
+    /** Nombre de titres traités en même temps. */
+    private fun parallel() = settings.settings.value.dlParallel.coerceIn(1, 4)
 
     /** Vidéo trop longue pour être un seul morceau (album entier, mix…). */
     fun tooLong(durationSec: Int) = maxSec() > 0 && durationSec > maxSec()
@@ -563,29 +568,32 @@ class Downloader(
         if (!_paused.value) startService()
     }
 
-    @Volatile private var pausingId: String? = null
+    /** Titres interrompus par une pause (remis en attente, pas annulés). */
+    private val pausingIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Titres en cours de traitement (plusieurs en parallèle). */
+    private val activeIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     fun pauseAll() {
         _paused.value = true
-        _jobs.value.firstOrNull { !it.finished && it.status != JobStatus.QUEUED }?.let { cur ->
-            pausingId = cur.id
+        _jobs.value.filter { !it.finished && it.status != JobStatus.QUEUED || it.id in activeIds }.forEach { cur ->
+            pausingIds += cur.id
             runCatching { YoutubeDL.getInstance().destroyProcessById(cur.id) }
         }
     }
 
     fun resumeAll() {
         _paused.value = false
-        pausingId = null
+        pausingIds.clear()
         if (_jobs.value.any { it.status == JobStatus.QUEUED }) startService()
     }
 
     /** Arrêt définitif : tout ce qui est en attente ou en cours est annulé. */
     fun cancelAll() {
         _paused.value = false
-        pausingId = null
-        val current = _jobs.value.firstOrNull { !it.finished && it.status != JobStatus.QUEUED }
+        pausingIds.clear()
+        val current = _jobs.value.filter { !it.finished && it.status != JobStatus.QUEUED || it.id in activeIds }
         _jobs.update { l -> l.map { if (it.status == JobStatus.QUEUED) it.copy(status = JobStatus.CANCELED, message = null) else it } }
-        current?.let { cur -> runCatching { YoutubeDL.getInstance().destroyProcessById(cur.id) } }
+        current.forEach { cur -> runCatching { YoutubeDL.getInstance().destroyProcessById(cur.id) } }
     }
 
     /** Retire de la liste les titres terminés avec succès (les erreurs et annulations restent). */
@@ -635,28 +643,43 @@ class Downloader(
                 _jobs.update { l -> l.map { if (it.status == JobStatus.QUEUED) it.copy(status = JobStatus.ERROR, message = "Moteur indisponible") else it } }
                 return
             }
-            while (!_paused.value) {
-                val queued = _jobs.value.filter { it.status == JobStatus.QUEUED }
-                if (queued.isEmpty()) break
-                if (!isOnline()) {
-                    // pas d'Internet : on attend sans consommer d'essai
-                    _waitingNetwork.value = true
-                    val first = queued.first()
-                    update(first.id) { it.copy(message = "En attente du réseau…") }
-                    onProgress(_jobs.value.firstOrNull { it.id == first.id }, queued.size)
-                    while (!isOnline() && !_paused.value) kotlinx.coroutines.delay(3_000)
-                    _waitingNetwork.value = false
-                    update(first.id) { if (it.message == "En attente du réseau…") it.copy(message = null) else it }
-                    continue
+            kotlinx.coroutines.coroutineScope {
+                while (!_paused.value) {
+                    val queued = _jobs.value.filter { it.status == JobStatus.QUEUED && it.id !in activeIds }
+                    if (queued.isEmpty()) {
+                        if (activeIds.isEmpty()) break
+                        kotlinx.coroutines.delay(300); continue
+                    }
+                    if (activeIds.size >= parallel()) { kotlinx.coroutines.delay(300); continue }
+                    if (!isOnline()) {
+                        // pas d'Internet : on attend sans consommer d'essai
+                        if (activeIds.isNotEmpty()) { kotlinx.coroutines.delay(1_000); continue }
+                        _waitingNetwork.value = true
+                        val first = queued.first()
+                        update(first.id) { it.copy(message = "En attente du réseau…") }
+                        onProgress(_jobs.value.firstOrNull { it.id == first.id }, queued.size)
+                        while (!isOnline() && !_paused.value) kotlinx.coroutines.delay(3_000)
+                        _waitingNetwork.value = false
+                        update(first.id) { if (it.message == "En attente du réseau…") it.copy(message = null) else it }
+                        continue
+                    }
+                    val now = System.currentTimeMillis()
+                    val next = queued.firstOrNull { it.retryAt <= now }
+                    if (next == null) {
+                        kotlinx.coroutines.delay((queued.minOf { it.retryAt } - now).coerceIn(300L, 2_000L))
+                        continue
+                    }
+                    activeIds += next.id
+                    fun remaining() = _jobs.value.count { it.status == JobStatus.QUEUED }
+                    onProgress(next, remaining())
+                    launch {
+                        try {
+                            process(next) { onProgress(_jobs.value.firstOrNull { it.id == next.id }, remaining()) }
+                        } finally { activeIds -= next.id }
+                    }
+                    // laisse le titre démarrer avant d'en lancer un autre
+                    kotlinx.coroutines.delay(150)
                 }
-                val now = System.currentTimeMillis()
-                val next = queued.firstOrNull { it.retryAt <= now }
-                if (next == null) {
-                    kotlinx.coroutines.delay((queued.minOf { it.retryAt } - now).coerceIn(500L, 2_000L))
-                    continue
-                }
-                onProgress(next, _jobs.value.count { it.status == JobStatus.QUEUED })
-                process(next) { onProgress(_jobs.value.firstOrNull { it.id == next.id }, _jobs.value.count { it.status == JobStatus.QUEUED }) }
             }
         } finally {
             running.set(false)
@@ -668,6 +691,9 @@ class Downloader(
     private suspend fun process(job: DownloadJob, tick: () -> Unit) = withContext(Dispatchers.IO) {
         val s = settings.settings.value
         val out = File(workDir, job.id)
+        // fiche de la vidéo lue à l'analyse, réutilisée pour le téléchargement (yt-dlp ne la relit pas)
+        val infoFile = File(out, "info.json")
+        var infoDurMs = 0L
         try {
             val meta: TrackMeta = job.meta?.let { known ->
                 // import Spotify/Deezer : métadonnées connues, on complète album et style
@@ -676,17 +702,23 @@ class Downloader(
                 withOnlineGenre(m).also { done -> if (done != known) update(job.id) { it.copy(meta = done) } }
             } ?: run {
                 update(job.id) { it.copy(status = JobStatus.ANALYZING) }; tick()
-                val info = fetchInfo(job.url)
+                val info = fetchInfo(job.url, job.id)
+                runCatching { out.mkdirs(); infoFile.writeText(info.toString()) }
                 if (info.optBoolean("is_live", false) ||
                     info.optString("live_status") in setOf("is_live", "is_upcoming")) throw LiveException()
                 val dur = info.optDouble("duration", 0.0).toInt()
                 if (tooLong(dur)) throw TooLongException(dur)
+                infoDurMs = dur * 1000L
                 val guessed = withOnlineGenre(MetadataGuesser.guess(info, job.albumOverride, music.library.value))
                     .let { g -> job.forcedArtist?.let { forced -> unify(g, forced, job) } ?: g }
                 update(job.id) { it.copy(meta = guessed) }
                 guessed
             }
             update(job.id) { it.copy(status = JobStatus.DOWNLOADING, progress = 0f) }; tick()
+            // paroles cherchées pendant le téléchargement
+            val lyricsJob = if (s.dlEmbedLyrics) async {
+                runCatching { lyrics.fetch(meta.artist, meta.title, meta.album, infoDurMs) }.getOrNull()
+            } else null
 
             val ff = buildList {
                 if (s.dlLoudness != 0) add("-af loudnorm=I=${s.dlLoudness}:TP=-1.5:LRA=11")
@@ -701,7 +733,8 @@ class Downloader(
                 meta.trackNumber?.let { add(metaArg("track", it.toString())) }
             }.joinToString(" ")
 
-            fun buildReq(withFilter: Boolean) = YoutubeDLRequest(job.url)
+            fun buildReq(withFilter: Boolean, useInfo: Boolean) = YoutubeDLRequest(job.url)
+                .apply { if (useInfo) addOption("--load-info-json", infoFile.absolutePath) }
                 .addOption("--no-playlist")
                 .addOption("--no-warnings")
                 .addOption("-f", "bestaudio/best")
@@ -730,8 +763,9 @@ class Downloader(
                 }
                 tick()
             }
-            val ytOut = try {
-                YoutubeDL.getInstance().execute(buildReq(true), job.id, onLine)
+            fun cleanOut() = out.listFiles()?.forEach { if (it != infoFile) it.delete() }
+            fun runDl(useInfo: Boolean) = try {
+                YoutubeDL.getInstance().execute(buildReq(true, useInfo), job.id, onLine)
             } catch (e: YoutubeDL.CanceledException) {
                 throw e
             } catch (e: Exception) {
@@ -739,8 +773,21 @@ class Downloader(
                 // la durée est revérifiée sur le MP3 obtenu.
                 if (!isFilterBug(e)) throw e
                 Log.w(TAG, "match-filter rejected, retry without", e)
-                out.listFiles()?.forEach { it.delete() }
-                YoutubeDL.getInstance().execute(buildReq(false), job.id, onLine)
+                cleanOut()
+                YoutubeDL.getInstance().execute(buildReq(false, useInfo), job.id, onLine)
+            }
+            val useInfo = infoFile.exists()
+            val ytOut = try {
+                runDl(useInfo)
+            } catch (e: YoutubeDL.CanceledException) {
+                throw e
+            } catch (e: Exception) {
+                // fiche réutilisée refusée (liens expirés…) : on repart du lien d'origine
+                if (!useInfo || !isOnline()) throw e
+                Log.w(TAG, "load-info-json failed, retry from URL", e)
+                cleanOut()
+                update(job.id) { it.copy(status = JobStatus.DOWNLOADING, progress = 0f) }
+                runDl(false)
             }
 
             val mp3 = out.listFiles()?.firstOrNull { it.extension.equals("mp3", true) }
@@ -758,16 +805,9 @@ class Downloader(
                 if (realSec > maxSec()) { mp3.delete(); throw TooLongException(realSec.toInt()) }
             }
             // Paroles intégrées au MP3 (USLT texte + SYLT synchronisé), si trouvées sur LRCLIB
-            if (s.dlEmbedLyrics) {
+            if (lyricsJob != null) {
                 update(job.id) { it.copy(status = JobStatus.EMBEDDING) }; tick()
-                val durationMs = runCatching {
-                    android.media.MediaMetadataRetriever().use { r ->
-                        r.setDataSource(mp3.absolutePath)
-                        r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                    }
-                }.getOrNull() ?: 0L
-                runCatching { lyrics.fetch(meta.artist, meta.title, meta.album, durationMs) }.getOrNull()
-                    ?.let { com.orphee.player.lyrics.EmbeddedLyrics.writeMp3(mp3, it) }
+                lyricsJob.await()?.let { com.orphee.player.lyrics.EmbeddedLyrics.writeMp3(mp3, it) }
             }
             update(job.id) { it.copy(status = JobStatus.SAVING) }; tick()
             val where = saver.save(mp3, meta, s.dlLayout, s.dlFolderUri)
@@ -788,8 +828,7 @@ class Downloader(
                     (if (e.durationSec > 0) " (${e.durationSec / 60} min)" else "") + ", sans doute un album entier en un seul fichier")
             }
         } catch (e: YoutubeDL.CanceledException) {
-            if (pausingId == job.id) {
-                pausingId = null
+            if (pausingIds.remove(job.id)) {
                 update(job.id) { it.copy(status = JobStatus.QUEUED, progress = 0f, message = null) }
             } else update(job.id) { it.copy(status = JobStatus.CANCELED, message = null) }
         } catch (e: Exception) {
