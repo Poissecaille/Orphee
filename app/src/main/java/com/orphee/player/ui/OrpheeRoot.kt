@@ -55,7 +55,12 @@ object Routes {
 
 /** Navigation partagée par tous les écrans. */
 class Nav(private val controller: NavHostController) {
-    fun back() { controller.popBackStack() }
+    /**
+     * Retour à l'écran précédent. Jamais au-delà de l'écran d'accueil : vider la pile laissait
+     * l'appli sur un écran vide (mini-lecteur seul), par ex. après un double appui sur « retour »
+     * pendant l'animation de fermeture.
+     */
+    fun back() { if (controller.previousBackStackEntry != null) controller.popBackStack() }
     fun open(route: String) { controller.navigate(route) { launchSingleTop = true } }
     fun collection(kind: CollectionKind, key: String) = open(Routes.collection(kind, key))
 
