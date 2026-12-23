@@ -73,7 +73,7 @@ fun CollectionScreen(nav: Nav, kind: CollectionKind, key: String) {
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(p.background)) {
+    Column(Modifier.fillMaxSize().swipeBack(nav::back).background(p.background)) {
         ScreenHeader(title, nav::back) {
             if (playlistId != null && playlistId != PlaylistRepository.FAVORITES_ID) {
                 PixelIconButton(PixelIcons.Settings, { renaming = true }, size = 18.dp)

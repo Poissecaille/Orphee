@@ -1,5 +1,9 @@
 package com.orphee.player.ui.screens
 
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -397,4 +401,36 @@ fun SelectionBar(count: Int, label: String, tracks: () -> List<Track>, onClear: 
             PixelIconButton(PixelIcons.Trash, { if (tracks().isNotEmpty()) deleteDialog = true }, size = 18.dp, tint = LocalPalette.current.accent)
         }
     }
+}
+
+/**
+ * Glisser horizontalement (vers la gauche ou la droite) pour revenir à l'écran précédent :
+ * la page suit le doigt, se ferme au-delà d'un tiers de largeur ou sur un geste rapide.
+ */
+@Composable
+fun Modifier.swipeBack(onBack: () -> Unit): Modifier {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val dx = remember { androidx.compose.animation.core.Animatable(0f) }
+    var done by remember { mutableStateOf(false) }
+    val back by androidx.compose.runtime.rememberUpdatedState(onBack)
+    return this
+        .pointerInput(Unit) {
+            val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+            detectHorizontalDragGestures(
+                onDragStart = { tracker.resetTracking() },
+                onDragEnd = {
+                    val v = tracker.calculateVelocity().x
+                    val far = kotlin.math.abs(dx.value) > size.width / 3f
+                    val fling = kotlin.math.abs(v) > 1500f && kotlin.math.abs(dx.value) > 40f && v * dx.value > 0
+                    if (!done && (far || fling)) { done = true; back() }
+                    else scope.launch { dx.animateTo(0f, androidx.compose.animation.core.spring()) }
+                },
+                onDragCancel = { scope.launch { dx.animateTo(0f) } },
+            ) { change, d ->
+                tracker.addPosition(change.uptimeMillis, change.position)
+                change.consume()
+                scope.launch { dx.snapTo(dx.value + d) }
+            }
+        }
+        .offset { androidx.compose.ui.unit.IntOffset(dx.value.toInt(), 0) }
 }
