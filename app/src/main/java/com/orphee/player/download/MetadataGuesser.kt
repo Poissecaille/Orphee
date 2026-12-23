@@ -30,6 +30,18 @@ object MetadataGuesser {
 
     fun clean(text: String): String = text.replace(noise, "").replace(Regex("\\s{2,}"), " ").trim().trim('-', '|', ' ')
 
+    /**
+     * L'artiste vient-il d'une vraie source (tag YouTube Music, « Artiste - Titre ») ?
+     * Sinon il n'est déduit que du nom de la chaîne, ce qui ne prouve rien.
+     */
+    fun hasExplicitArtist(info: JSONObject): Boolean {
+        val field = info.optString("artist").isNotBlank() ||
+            info.optJSONArray("artists")?.optString(0)?.isNotBlank() == true ||
+            info.optString("creator").isNotBlank()
+        val raw = info.optString("title")
+        return field || separators.any { raw.contains(it) }
+    }
+
     fun guess(info: JSONObject, playlistTitle: String?, library: Library): TrackMeta {
         val rawTitle = info.optString("title").ifBlank { "Sans titre" }
         val track = info.optString("track").takeIf { it.isNotBlank() }

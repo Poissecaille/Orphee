@@ -694,6 +694,8 @@ class Downloader(
         // fiche de la vidéo lue à l'analyse, réutilisée pour le téléchargement (yt-dlp ne la relit pas)
         val infoFile = File(out, "info.json")
         var infoDurMs = 0L
+        // remarque affichée en fin de traitement (artiste corrigé / à vérifier)
+        var artistNote: String? = null
         try {
             val meta: TrackMeta = job.meta?.let { known ->
                 // import Spotify/Deezer : métadonnées connues, on complète album et style
@@ -709,8 +711,25 @@ class Downloader(
                 val dur = info.optDouble("duration", 0.0).toInt()
                 if (tooLong(dur)) throw TooLongException(dur)
                 infoDurMs = dur * 1000L
-                val guessed = withOnlineGenre(MetadataGuesser.guess(info, job.albumOverride, music.library.value))
-                    .let { g -> job.forcedArtist?.let { forced -> unify(g, forced, job) } ?: g }
+                val guessed = MetadataGuesser.guess(info, job.albumOverride, music.library.value)
+                    .let { g ->
+                        val forced = job.forcedArtist ?: return@let g
+                        // artiste commun imposé : on vérifie sur Deezer que le titre est bien de lui
+                        val explicit = MetadataGuesser.hasExplicitArtist(info)
+                        when (val v = ArtistCheck.verify(forced, g.title)) {
+                            ArtistCheck.Confirmed, ArtistCheck.Skipped -> unify(g, forced, job)
+                            is ArtistCheck.Other -> {
+                                artistNote = "rangé chez ${v.artist} (pas un titre de $forced)"
+                                g.copy(artist = v.artist, album = v.album ?: "Singles", trackNumber = null,
+                                    genre = if (g.artist.equals(v.artist, true)) g.genre else MetadataGuesser.UNKNOWN_GENRE)
+                            }
+                            ArtistCheck.Unknown -> {
+                                if (!explicit) artistNote = "artiste à vérifier (introuvable sur Deezer)"
+                                unify(g, forced, job)
+                            }
+                        }
+                    }
+                    .let { withOnlineGenre(it) }
                 update(job.id) { it.copy(meta = guessed) }
                 guessed
             }
@@ -816,7 +835,8 @@ class Downloader(
             }
             update(job.id) {
                 it.copy(status = JobStatus.DONE, progress = 1f,
-                    message = where + (job.playlist?.let { l -> " · playlist « ${l.name} »" } ?: ""))
+                    message = where + (job.playlist?.let { l -> " · playlist « ${l.name} »" } ?: "") +
+                        (artistNote?.let { n -> " · ⚠ $n" } ?: ""))
             }
             withContext(Dispatchers.Main) { music.reload(); onTrackDone?.invoke() }
         } catch (e: LiveException) {
